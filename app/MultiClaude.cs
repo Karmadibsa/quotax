@@ -810,6 +810,9 @@ namespace MultiClaude
             Quit();
         }
 
+        public IEnumerable<Dictionary<string, object>> Plans { get { return Ui.List(last, "plans"); } }
+        public Dictionary<string, object> SessionList { get { return last != null && last.ContainsKey("sessions") ? Ui.Map(last["sessions"]) : null; } }
+
         public Dictionary<string, object> Alerts { get { return last != null && last.ContainsKey("alerts") ? Ui.Map(last["alerts"]) : null; } }
 
         // Montre les alertes en attente, regroupées. Pendant un plein écran, elles patientent.

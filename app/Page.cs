@@ -17,7 +17,7 @@ namespace MultiClaude
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-        static readonly string[] tabs = { "Apparence|", "Îlot|", "Alertes|", "Comptes|", "Historique|", "Aide|" };
+        static readonly string[] tabs = { "Apparence|", "Îlot|", "Alertes|", "Planifier|", "Comptes|", "Historique|", "Aide|" };
         readonly Shell shell;
         string tab, drawn = "";
         ScrollViewer view;
@@ -110,6 +110,9 @@ namespace MultiClaude
             if (tab == "Alertes") return (shell.Alerts != null).ToString();
             if (tab == "Historique") return Seen(shell.HistoryFile) + string.Join(",", shell.Accounts().Select(a => Ui.Str(a, "label")).ToArray());
             if (tab == "Aide") return shell.Version + Ui.Str(shell.Update, "version") + Ui.Str(shell.Update, "step") + shell.Diagnosing + Ui.Str(shell.Diagnostic, "text").Length;
+            if (tab == "Planifier")
+                return string.Join("|", shell.Plans.Select(p => Ui.Str(p, "id") + Ui.Str(p, "status")).ToArray()) + "#" + shell.Accounts().Count()
+                    + "#" + Ui.Str(shell.SessionList, "app") + Ui.Str(shell.SessionList, "name") + Ui.List(shell.SessionList, "items").Count();
             if (tab != "Comptes") return "";
             return string.Join("\n", shell.Accounts().Select(a => Shell.KeyOf(a) + Ui.Str(a, "label") + Ui.Flag(a, "running") + Ui.Flag(a, "signed_out") + Ui.Str(a, "icon")).ToArray());
         }
@@ -151,6 +154,7 @@ namespace MultiClaude
             if (tab == "Apparence") Appearance(body);
             else if (tab == "Îlot") Place(body);
             else if (tab == "Alertes") Warnings(body);
+            else if (tab == "Planifier") Planner(body);
             else if (tab == "Comptes") People(body);
             else if (tab == "Historique") History(body);
             else Help(body);
@@ -417,6 +421,117 @@ namespace MultiClaude
                 var first = shell.Accounts().OrderByDescending(a => Ui.Flag(a, "running")).FirstOrDefault();
                 if (first != null) shell.Do("alerts", first, "set", "try");
             })));
+        }
+
+        // --- Messages planifiés : le moteur envoie par la ligne de commande officielle, jamais par des frappes.
+        string planKey = "", planSession = "", planMessage = "", planTime = "";
+        int planWhen;  // 0 : au prochain reset du quota, 1 : à une heure
+
+        static double Epoch(DateTime local) { return (local.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
+        static DateTime FromEpoch(double seconds) { return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(seconds).ToLocalTime(); }
+
+        void Planner(Panel body)
+        {
+            var people = shell.Accounts().Where(a => Ui.Str(a, "app") == "claude" || Ui.Str(a, "app") == "codex").ToList();
+            Head(body, "Planifier un message", "Reprend une conversation à l'heure choisie, avec la ligne de commande officielle de Claude ou de Codex. Rien ne part si le PC est en veille : la tâche est alors marquée « manqué ».");
+            if (people.Count == 0) { body.Children.Add(Ui.Text("Aucun compte Claude ou Codex.", 13, "Muted")); }
+            else
+            {
+                if (!people.Any(a => Shell.KeyOf(a) == planKey)) { planKey = Shell.KeyOf(people[0]); planSession = ""; AskSessions(people[0]); }
+                var account = people.First(a => Shell.KeyOf(a) == planKey);
+                var label = Ui.Text("Compte", 13, "Ink");
+                label.Margin = new Thickness(0, 4, 0, 6);
+                body.Children.Add(label);
+                body.Children.Add(Choice(people.Select(a => Ui.Str(a, "label")).ToList(), people.IndexOf(account), rank =>
+                {
+                    planKey = Shell.KeyOf(people[rank]);
+                    planSession = "";
+                    AskSessions(people[rank]);
+                    Later(Repaint);
+                }));
+
+                var which = Ui.Text("Conversation", 13, "Ink");
+                which.Margin = new Thickness(0, 16, 0, 6);
+                body.Children.Add(which);
+                var list = shell.SessionList;
+                var items = Ui.Str(list, "app") == Ui.Str(account, "app") && Ui.Str(list, "name") == Ui.Str(account, "name") ? Ui.List(list, "items").Take(8).ToList() : new List<Dictionary<string, object>>();
+                if (items.Count == 0) body.Children.Add(Ui.Text("Aucune conversation récente trouvée pour ce compte.", 12.5, "Muted"));
+                foreach (var one in items)
+                {
+                    var id = Ui.Str(one, "id");
+                    var words = Ui.Str(one, "title") + (Ui.Str(one, "cwd") == "" ? "" : "  ·  " + System.IO.Path.GetFileName(Ui.Str(one, "cwd").TrimEnd('\\', '/')));
+                    var pick = new RadioButton { Content = words, Style = Ui.Style("Tab"), GroupName = "sessions", IsChecked = id == planSession };
+                    AutomationProperties.SetName(pick, words);
+                    pick.Click += (s, e) => planSession = id;
+                    body.Children.Add(pick);
+                }
+
+                var box = Field(body, "Message", planMessage, true);
+                box.TextChanged += (s, e) => planMessage = box.Text;
+                var note = Ui.Text("Il est gardé sur ce PC jusqu'à l'envoi, puis effacé. N'y mets ni mot de passe ni clé.", 12, "Muted");
+                note.Margin = new Thickness(0, 4, 0, 0);
+                body.Children.Add(note);
+
+                var when = Ui.Text("Quand", 13, "Ink");
+                when.Margin = new Thickness(0, 16, 0, 6);
+                body.Children.Add(when);
+                body.Children.Add(Choice(new[] { "Au prochain reset du quota", "À une heure" }, planWhen, rank => { planWhen = rank; Later(Repaint); }));
+                TextBox time = null;
+                if (planWhen == 1)
+                {
+                    time = Field(body, "Heure (par exemple 14:10, aujourd'hui ou demain)", planTime, false);
+                    time.MaxLength = 5;
+                    time.Width = 100;
+                    time.HorizontalAlignment = HorizontalAlignment.Left;
+                    time.TextChanged += (s, e) => planTime = time.Text;
+                }
+                body.Children.Add(Row(Push("Planifier", () =>
+                {
+                    if (planSession == "") { shell.Say("Choisis une conversation.", "error"); return; }
+                    double at = 0;
+                    if (planWhen == 1)
+                    {
+                        DateTime parsed;
+                        if (!DateTime.TryParseExact(planTime.Trim(), new[] { "H:mm", "HH:mm" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out parsed))
+                        { shell.Say("Écris l'heure comme 14:10.", "error"); return; }
+                        var target = DateTime.Today.Add(parsed.TimeOfDay);
+                        if (target <= DateTime.Now) target = target.AddDays(1);
+                        at = Epoch(target);
+                    }
+                    var chosen = items.FirstOrDefault(i => Ui.Str(i, "id") == planSession);
+                    shell.Engine.Send("do", "plan", "app", Ui.Str(account, "app"), "name", Ui.Str(account, "name"), "session", planSession,
+                        "title", Ui.Str(chosen, "title"), "cwd", Ui.Str(chosen, "cwd"), "message", planMessage,
+                        "when", planWhen == 0 ? "reset" : "time", "at", at);
+                    planMessage = "";
+                    Later(Repaint);
+                })));
+            }
+
+            Head(body, "Messages planifiés", "Un envoi qui n'a pas pu partir à l'heure n'est jamais renvoyé en retard sans toi.");
+            var plans = shell.Plans.ToList();
+            if (plans.Count == 0) body.Children.Add(Ui.Text("Rien de planifié.", 13, "Muted"));
+            foreach (var plan in plans)
+            {
+                var id = Ui.Str(plan, "id");
+                bool waiting = Ui.Str(plan, "status") == "planned";
+                var line = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+                var drop = Push(waiting ? "Annuler" : "Retirer", () => { shell.Engine.Send("do", waiting ? "plan_cancel" : "plan_forget", "id", id); }, Ui.Str(plan, "title"));
+                DockPanel.SetDock(drop, Dock.Right);
+                line.Children.Add(drop);
+                var texts = new StackPanel();
+                var owner = shell.Find(Ui.Str(plan, "app") + "|" + Ui.Str(plan, "name"));
+                texts.Children.Add(Ui.Text((owner == null ? Ui.Str(plan, "app") : Ui.Str(owner, "label")) + "  ·  " + Ui.Str(plan, "title"), 13, "Ink"));
+                var state = FromEpoch(Convert.ToDouble(plan["at"])).ToString("HH:mm 'le' dd/MM") + "  ·  " + Ui.Str(plan, "label")
+                    + (Ui.Str(plan, "detail") == "" || waiting ? "" : " (" + Ui.Str(plan, "detail") + ")") + (Ui.Str(plan, "when") == "reset" ? "  ·  au reset du quota" : "");
+                texts.Children.Add(Ui.Text(state, 12, Ui.Str(plan, "status") == "failed" || Ui.Str(plan, "status") == "missed" || Ui.Str(plan, "status") == "unknown" ? "Low" : "Muted"));
+                line.Children.Add(texts);
+                body.Children.Add(line);
+            }
+        }
+
+        void AskSessions(Dictionary<string, object> account)
+        {
+            shell.Engine.Send("do", "sessions", "app", Ui.Str(account, "app"), "name", Ui.Str(account, "name"));
         }
 
         void People(Panel body)
