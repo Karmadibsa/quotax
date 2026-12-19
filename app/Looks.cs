@@ -38,8 +38,8 @@ namespace MultiClaude
         public static readonly Look[] All =
         {
             Make("black", "Noir", ""),
-            Make("white", "Blanc", "Ground=#FFFFFF Surface=#FFFFFF Raised=#ECECEF Spot=#E9E9ED Line=#DCDCE0 Track=#D6D6DB Edge=#A5A5AD Ink=#1B1B1E Muted=#5A5A62 "
-                 + "Focus=#1B1B1E PrimaryFill=#1B1B1E OnPrimary=#FFFFFF Glow=#000000 Needs=#F07800 Works=#1F9D55 Plenty=#14803C Low=#B98900 Warn=#E06A00 Empty=#D3261A Dead=#7E0A12", true),
+            Make("white", "Blanc", "Ground=#FFFFFF Surface=#FFFFFF Raised=#ECECEF Spot=#E9E9ED Line=#DCDCE0 Track=#D6D6DB Edge=#7C7C85 Ink=#1B1B1E Muted=#5A5A62 "
+                 + "Claude=#B04418 Codex=#2A5BCB Antigravity=#0C766C Focus=#1B1B1E PrimaryFill=#1B1B1E OnPrimary=#FFFFFF Glow=#000000 Needs=#F07800 Works=#1F9D55 Plenty=#14803C Low=#B98900 Warn=#E06A00 Empty=#D3261A Dead=#7E0A12", true),
             Glass("glass", "Verre", 22, 23, 27, "Surface=#1C1D20 Raised=#33353A Line=#3D3F45"),
             Glass("blue", "Verre bleu", 8, 26, 58, "Surface=#131C2C Raised=#25344D Line=#324563"),
             Glass("violet", "Verre violet", 34, 16, 58, "Surface=#1E172C Raised=#372B4E Line=#483A63"),
@@ -48,6 +48,36 @@ namespace MultiClaude
         };
 
         public static Look Now = All[0];
+
+        // Contraste élevé de Windows : uniquement les couleurs du système, choisies par l'utilisateur.
+        static Dictionary<string, string> Contrast()
+        {
+            Func<Color, string> hex = c => "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
+            string back = hex(SystemColors.WindowColor), text = hex(SystemColors.WindowTextColor), accent = hex(SystemColors.HotTrackColor),
+                   mute = hex(SystemColors.GrayTextColor), select = hex(SystemColors.HighlightColor);
+            return new Dictionary<string, string>
+            {
+                { "Ground", back }, { "Surface", back }, { "Raised", back }, { "Spot", back }, { "Glow", text }, { "Line", text }, { "Track", back },
+                { "Edge", text }, { "Ink", text }, { "Muted", text }, { "Focus", select }, { "PrimaryFill", text }, { "OnPrimary", back },
+                { "Claude", accent }, { "Codex", accent }, { "Antigravity", accent }, { "Plenty", accent }, { "Low", text }, { "Warn", text },
+                { "Empty", text }, { "Dead", mute }, { "Needs", select }, { "Works", accent },
+            };
+        }
+
+        // Facteur de « Taille du texte » de Windows (100 à 225 %), 1 si non réglé.
+        public static double TextScale()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Accessibility"))
+                {
+                    var value = key == null ? null : key.GetValue("TextScaleFactor");
+                    if (value is int) return Math.Max(1, Math.Min(2.25, (int)value / 100.0));
+                }
+            }
+            catch (Exception) { }
+            return 1;
+        }
 
         // Couleur d'ensemble, pour les vignettes des réglages.
         public Color Shade
@@ -63,13 +93,19 @@ namespace MultiClaude
         // Charge le thème avec les couleurs du style choisi, pour l'îlot, les menus et les boîtes.
         public static void Use(string key)
         {
-            Now = All.FirstOrDefault(l => l.Key == key) ?? All[0];
+            bool contrast = SystemParameters.HighContrast;
+            Now = contrast ? All[0] : All.FirstOrDefault(l => l.Key == key) ?? All[0];
             string theme;
             using (var reader = new StreamReader(typeof(Look).Assembly.GetManifestResourceStream("theme.xaml"))) theme = reader.ReadToEnd();
             var colors = new Dictionary<string, string>(Now.colors);
             if (Now.Tint != null && Depth.Now.Clear) { colors["Plenty"] = "#B8FFD0"; colors["Low"] = "#FFEF94"; colors["Warn"] = "#FFC58A"; colors["Empty"] = "#FF958C"; colors["Dead"] = "#F04850"; colors["Muted"] = "#FFFFFF"; }
+            if (contrast) colors = Contrast();
             foreach (var color in colors)
                 theme = Regex.Replace(theme, "(<SolidColorBrush x:Key=\"" + color.Key + "\" Color=\")[^\"]+", "${1}" + color.Value);
+            // Taille du texte de Windows (Accessibilité > Taille du texte) : les polices du thème la suivent.
+            double zoom = TextScale();
+            if (zoom > 1.001)
+                theme = Regex.Replace(theme, "FontSize=\"([0-9.]+)\"", m => "FontSize=\"" + (double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * zoom).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "\"");
             // Les durées du thème sont des noms : elles suivent les réglages d'animation.
             foreach (var span in new Dictionary<string, int> { { "Quick", Motion.Quick }, { "Base", Motion.Base }, { "Slow", Motion.Slow } })
                 theme = theme.Replace("Duration=\"" + span.Key + "\"", "Duration=\"" + Motion.Span(span.Value) + "\"");
