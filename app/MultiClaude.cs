@@ -700,8 +700,22 @@ namespace MultiClaude
         public IEnumerable<Dictionary<string, object>> Accounts() { return Ui.List(last, "apps").SelectMany(app => Ui.List(app, "accounts")); }
         public Dictionary<string, object> Find(string key) { return Accounts().FirstOrDefault(a => KeyOf(a) == key); }
 
+        // Moteur arrêté : les derniers quotas connus ne sont plus à jour. On les date (même champ « stale » que le moteur) au lieu de les montrer comme vivants.
+        void Date()
+        {
+            if (last == null) return;
+            var when = "Relevé à " + stamp.ToString("HH:mm") + " (moteur arrêté)";
+            foreach (var account in Accounts())
+                if (Ui.Str(account, "stale") == "" && Ui.List(account, "limits").Any()) account["stale"] = when;
+            Bar.Apply(last);
+            Tray.Update();
+            if (page != null) page.Refresh();
+        }
+        DateTime stamp = DateTime.Now;  // heure de la dernière réponse du moteur
+
         void Receive(Dictionary<string, object> state)
         {
+            if (state.ContainsKey("engine_down") || state.ContainsKey("engine_hung") || state.ContainsKey("engine_failed")) Date();
             if (state.ContainsKey("engine_down") || state.ContainsKey("engine_hung"))
             {
                 rung = 0;
@@ -715,6 +729,7 @@ namespace MultiClaude
             bool imported = restoredSeen >= 0 && restored != restoredSeen;  // réglages restaurés : relire le registre
             restoredSeen = restored;
             last = state;
+            stamp = DateTime.Now;
             if (Ui.Flag(state, "saving") != Saver.On) Engine.Send("do", "saver", "value", Saver.On);  // aussi après un redémarrage du moteur
             if (imported) { Settings.Reload(); Restyle(Settings.Style); }
             Bar.Apply(state);

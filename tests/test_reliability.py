@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -85,6 +86,35 @@ class PreflightTests(unittest.TestCase):
                 engine.launch_profile("Bob")
         popen.assert_not_called()
         self.assertFalse((self.tmp / "Bob").exists())
+
+    def test_unlocked_profile_passes(self) -> None:
+        preflight.check_unlocked("Alice", self.tmp)  # pas de lockfile
+        (self.tmp / "lockfile").write_bytes(b"")
+        preflight.check_unlocked("Alice", self.tmp)  # lockfile orphelin, ouvrable
+
+    def test_locked_profile_gives_a_clear_message(self) -> None:
+        (self.tmp / "lockfile").write_bytes(b"")
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "busy")):
+            with self.assertRaisesRegex(RuntimeError, "déjà utilisé"):
+                preflight.check_unlocked("Alice", self.tmp)
+
+    def test_launch_refuses_a_locked_profile(self) -> None:
+        exe = self.tmp / "app.exe"
+        exe.write_bytes(b"")
+        with mock.patch.object(preflight, "check_unlocked", side_effect=RuntimeError("déjà utilisé")):
+            with self.assertRaisesRegex(RuntimeError, "déjà utilisé"):
+                preflight.check_launch("Claude", "Alice", exe, self.tmp)
+
+
+class StaleTests(unittest.TestCase):
+    def test_label_is_dated_when_quota_is_old(self) -> None:
+        self.assertEqual(backend.stale_label(0, 10_000, 900, True), time.strftime("Relevé à %H:%M le %d/%m", time.localtime(0)))
+
+    def test_label_empty_when_recent(self) -> None:
+        self.assertEqual(backend.stale_label(9_500, 10_000, 900, True), "")
+
+    def test_label_dated_when_app_closed(self) -> None:
+        self.assertNotEqual(backend.stale_label(9_999, 10_000, 900, False), "")
 
 
 if __name__ == "__main__":

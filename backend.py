@@ -106,6 +106,13 @@ def pace(saving: bool) -> dict[str, int]:
     return {"activity": ACTIVITY_SECONDS, "scan": SCAN_SECONDS, "quota": QUOTA_SECONDS}
 
 
+def stale_label(checked_at: float, now: float, every: int, opened: bool) -> str:
+    """« Relevé à HH:MM » quand la valeur a plus de deux périodes de relevé ou que l'application est fermée."""
+    if opened and now - checked_at <= 2 * every:
+        return ""
+    return time.strftime("Relevé à %H:%M le %d/%m", time.localtime(checked_at))
+
+
 def update_error(text: str) -> str:
     for start, french in UPDATE_ERRORS.items():
         if text.startswith(start):
@@ -455,7 +462,7 @@ class Backend:
             "app": AGY[0], "icon": self.icons.get(AGY[0], ""), "name": None, "label": self.label(AGY), "original": self.original(AGY),
             "short": self.label(AGY), "pids": self.agy.pids, "running": opened,
             "loading": opened and not limits and not issue, "issue": issue, "signed_out": False,
-            "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(self.agy.checked_at)) if old else "",
+            "stale": stale_label(self.agy.checked_at, time.time(), self.pace("quota"), opened) if old else "",
             "limits": [{"group": limit["group"], "label": limit["label"], "left": limit["left"], "main": True,
                         "reset": span(limit["resets"] - time.time()) if limit["resets"] else "",
                         "pace": self.history.pace(alerts.name_of(AGY), limit["group"], limit["label"], time.time())}
@@ -475,7 +482,7 @@ class Backend:
             "short": self.alias(key) or key[1] or (self.codex_main if key[0] == "codex" else None) or engine.APPS[key[0]].display,
             "running": key in self.running, "loading": result is None, "issue": issue,
             "signed_out": bool(result is not None and result.login_issue),
-            "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(result.checked_at)) if old else "",
+            "stale": stale_label(result.checked_at, time.time(), self.pace("quota"), True) if old else "",
             "limits": [{"label": window_label(name), "left": remaining(used), "reset": countdown(reset),
                         "main": name[:-1].isdigit(),
                         "pace": self.history.pace(alerts.name_of(key), "", window_label(name), time.time()) if name[:-1].isdigit() else None}
