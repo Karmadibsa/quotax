@@ -143,7 +143,10 @@ namespace MultiClaude
         public static Style Style(string key) { return (Style)Theme[key]; }
         public static FontFamily Font(string key) { return (FontFamily)Theme[key]; }
 
-        public static string Accent(string app) { return app == "codex" ? "Codex" : app == "antigravity" ? "Antigravity" : "Claude"; }
+        public static string Accent(string app) { return app == "codex" ? "Codex" : app == "antigravity" ? "Antigravity" : app == "opencode" ? "OpenCode" : app == "terminal" ? "Terminal" : "Claude"; }
+
+        // Après le nom du compte : seules les applications à plusieurs comptes précisent laquelle.
+        public static string Suffix(string app) { return app == "codex" ? " (Codex)" : app == "claude" ? " (Claude)" : ""; }
 
         // Ce que fait le compte, en deux mots : « travaille », « attend ta réponse », « au repos ».
         public static string Doing(Dictionary<string, object> account)

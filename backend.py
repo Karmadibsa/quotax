@@ -58,6 +58,7 @@ import alerts  # noqa: E402
 import diagnostic  # noqa: E402
 import backup  # noqa: E402
 import history  # noqa: E402
+import opencode  # noqa: E402
 import relaunch  # noqa: E402
 import engine  # noqa: E402
 import main as manager  # noqa: E402
@@ -75,7 +76,9 @@ SAVING_ACTIVITY_SECONDS = 6
 HIDDEN_SECONDS = 90  # sans fenêtre et sans travail depuis ce temps : le compte tourne pour rien en arrière-plan
 UPDATE_SECONDS = 6 * 3600  # une requête à GitHub, sans rien y envoyer
 AGY = ("antigravity", None)
-DISPLAY = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
+OC = ("opencode", None)
+TERM = ("terminal", None)  # sessions Claude Code et Codex CLI lancées hors d'une fenêtre
+DISPLAY = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity", "opencode": "OpenCode", "terminal": "Terminal"}
 LABELS = engine.RUNTIME_DIR / "labels.json"  # noms d'affichage ; les dossiers des profils ne bougent pas
 Key = tuple  # (clé de l'application, nom du profil ou None pour l'instance principale)
 
@@ -172,6 +175,7 @@ class Backend:
         self.icons: dict[str, str] = {}  # application -> fichier où lire son icône
         self.work: dict[Key, dict[str, int]] = {}  # sessions busy / waiting / idle de chaque compte
         self.agy = activity.Antigravity(os.environ["LOCALAPPDATA"], engine.RUNTIME_DIR / "antigravity.json")
+        self.opencode = opencode.OpenCode()
         self.history = history.History(engine.RUNTIME_DIR / "quota-history.jsonl")
         self.alerts = alerts.Alerts(engine.RUNTIME_DIR / "alerts.json", engine._write_atomic)
         self.codex_main: str | None = None
@@ -248,6 +252,8 @@ class Backend:
     def original(self, key: Key) -> str:
         if key == AGY:
             return "Antigravity"
+        if key[0] in ("opencode", "terminal"):
+            return DISPLAY[key[0]]
         if key[1] is not None:
             return key[1]
         return f"Principal, {self.codex_main}" if key[0] == "codex" and self.codex_main else "Principal"
@@ -353,6 +359,8 @@ class Backend:
     def find_icons(self) -> None:
         """Les icônes des applications installées : le logo du paquet Windows, sinon celui du programme."""
         icons = {AGY[0]: str(self.agy.exe)} if self.agy.installed else {}
+        if self.opencode.exe is not None:
+            icons[OC[0]] = str(self.opencode.exe)  # sans exe connu : icône générique
         for app in engine.APPS.values():
             try:
                 exe = engine.find_app_exe(app=app)
@@ -376,9 +384,20 @@ class Backend:
                 if opened is not None and clients != opened:
                     self.messages.put(("changed",))  # une fenêtre vient de s'ouvrir ou de se fermer
                 opened = clients
+                terminal: dict[str, int] = {}
                 work: dict[Key, dict[str, int]] = {
                     ("claude", name): counts for name, counts in activity.claude_sessions(
-                        DATA_HOME / engine.CLAUDE.profiles_dirname, now).items()}
+                        DATA_HOME / engine.CLAUDE.profiles_dirname, now, terminal).items()}
+                other = activity.codex_terminal(now)
+                if terminal or other:
+                    work[TERM] = {"busy": terminal.get("busy", 0), "waiting": terminal.get("waiting", 0),
+                                  "idle": terminal.get("idle", 0), "unknown": other}
+                self.opencode.watch(now, activity.image_path)
+                info = self.opencode.refresh()
+                if info is not None:
+                    work[OC] = {"busy": info["busy"], "waiting": 0, "idle": info["idle"]}
+                if self.opencode.exe is not None and OC[0] not in self.icons:
+                    self.messages.put(("icons", {**self.icons, OC[0]: str(self.opencode.exe)}))
                 for key in [key for key in self.running if key[0] == "codex"]:
                     home = (engine.codex_main_home() if key[1] is None
                             else DATA_HOME / engine.CODEX.profiles_dirname / key[1] / ".codex")
@@ -470,11 +489,17 @@ class Backend:
         self.actions.submit(job)
 
     def opened(self, key: Key) -> bool:
-        return bool(self.agy.pids) if key == AGY else key in self.running
+        if key == AGY:
+            return bool(self.agy.pids)
+        if key == OC:
+            return bool(self.opencode.pids)
+        if key == TERM:
+            return any(self.work.get(TERM, {}).get(name, 0) for name in ("busy", "waiting", "idle", "unknown"))
+        return key in self.running
 
     def working(self, key: Key) -> dict:
         counts = self.work.get(key) if self.opened(key) else None
-        return {"busy": 0, "waiting": 0, "idle": 0, **(counts or {})}
+        return {"busy": 0, "waiting": 0, "idle": 0, "unknown": 0, **(counts or {})}
 
     def antigravity(self) -> dict:
         limits, opened = self.agy.current(), bool(self.agy.pids)
@@ -490,6 +515,24 @@ class Backend:
                         "pace": self.history.pace(alerts.name_of(AGY), limit["group"], limit["label"], time.time())}
                        for limit in limits],
             **self.working(AGY),
+        }
+
+    def extra(self, key: Key) -> dict:
+        """OpenCode (sans quota) et les sessions de terminal : une carte sans limites, qui dit pourquoi."""
+        info = self.opencode.info or {} if key == OC else {}
+        opened = self.opened(key)
+        if key == OC:
+            issue = "pas de quota" if opened and self.opencode.info is not None else (
+                "activité illisible" if opened else "ouvre OpenCode pour voir ses sessions")
+            note = info.get("tokens", 0)
+            detail = f"{note} jetons des sessions du jour" if note else ""
+        else:
+            issue, detail = "Claude Code et Codex CLI lancés dans un terminal", ""
+        return {
+            "app": key[0], "icon": self.icons.get(key[0], ""), "name": None, "label": self.label(key),
+            "original": self.original(key), "short": self.label(key), "pids": self.opencode.pids if key == OC else [],
+            "running": opened, "loading": False, "issue": issue, "detail": detail, "signed_out": False, "stale": "",
+            "limits": [], "projects": info.get("projects", []), **self.working(key),
         }
 
     def account(self, key: Key) -> dict:
@@ -526,7 +569,11 @@ class Backend:
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
                          for app in engine.APPS.values()]
                 + ([{"key": AGY[0], "display": "Antigravity", "accounts": [self.antigravity()]}]
-                   if self.agy.installed else [])}
+                   if self.agy.installed else [])
+                + ([{"key": OC[0], "display": "OpenCode", "accounts": [self.extra(OC)]}]
+                   if self.opencode.installed else [])
+                + ([{"key": TERM[0], "display": "Terminal", "accounts": [self.extra(TERM)]}]
+                   if self.opened(TERM) else [])}
 
     def alert_quotas(self) -> None:
         now = time.time()
@@ -666,6 +713,8 @@ class Backend:
         elif app_key == AGY[0] and kind in ("open", "close", "restart"):
             threading.Thread(target={"open": self.open_antigravity, "close": self.close_antigravity,
                                      "restart": self.restart_antigravity}[kind], daemon=True).start()
+        elif app_key == OC[0] and kind == "open":
+            threading.Thread(target=self.open_opencode, daemon=True).start()
         elif app_key in DISPLAY and kind == "rename":
             self.rename((app_key, name), str(order.get("label") or ""))
 
@@ -751,6 +800,17 @@ class Backend:
         self.actions.submit(work)
 
     # --- Actions --- #
+    def open_opencode(self) -> None:
+        exe = self.opencode.exe
+        if exe is None or not exe.is_file():
+            self.say("OpenCode : programme introuvable, ouvre-le depuis son raccourci.", "error")
+            return
+        try:
+            subprocess.Popen([str(exe)], creationflags=engine.DETACHED_FLAGS, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            self.say(f"OpenCode : {error}", "error")
+
     def open_antigravity(self) -> None:
         label = self.label(AGY)
         try:
