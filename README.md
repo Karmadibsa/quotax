@@ -109,6 +109,22 @@ La rubrique **Historique** des réglages trace, pour chaque compte, ce qui resta
 
 Quand un compte consomme régulièrement, la carte d'un compte, qui s'agrandit dans l'îlot au survol, et l'historique indiquent **à quelle heure il serait vide au rythme actuel**, ou qu'il tiendra jusqu'à la remise à zéro. Le rythme est mesuré sur les 2 dernières heures et les 45 dernières minutes : quand les deux diffèrent, l'historique donne une fourchette. Rien n'est affiché après une pause de 45 minutes, sans relevé récent, ou quand la baisse est trop faible pour être mesurée. C'est une estimation, pas une promesse : le service peut compter autrement.
 
+### Planifier un message
+
+Réglages > Planifier : choisis un compte Claude ou Codex, une conversation récente, écris le message et dis quand l'envoyer, à une heure (14:10) ou « au prochain reset du quota » (le reset de la limite 5 h, plus 30 secondes). Exemple : « quand mon quota de 5 h revient, envoie *continue* à cette conversation ».
+
+Comment ça marche : Quotax lance la **ligne de commande officielle** (`claude -p --resume <conversation>` ou `codex exec resume <conversation> -`) avec le dossier d'état du compte. Le message passe par l'entrée standard, jamais par des frappes simulées dans une fenêtre, et aucune permission n'est accordée à ta place : si l'assistant demande une autorisation, la tâche ne la donne pas. Ces commandes doivent être installées et connectées sur ce PC. Pour un compte nommé, Quotax utilise le dossier `.claude` ou `.codex` de son profil s'il existe, sinon celui de ton dossier utilisateur ; une conversation absente de ce dossier est refusée dès la planification.
+
+Règles de sûreté :
+- Les tâches sont gardées dans `data/scheduled.json` et exécutées par le moteur : un redémarrage de Quotax ne les perd pas. Le texte du message est effacé du fichier dès l'envoi, et ne figure ni dans les alertes ni dans le diagnostic.
+- Rien ne part pendant la veille ou si Quotax est fermé. Une tâche en retard de plus de 2 minutes est marquée **manqué** : elle reste dans la liste, elle n'est jamais envoyée en retard sans toi.
+- Si le compte est en plein travail, la tâche attend ; passé les 2 minutes de tolérance, elle est manquée.
+- Si Quotax s'arrête pendant l'envoi, ou si la commande ne répond pas en 15 minutes, le résultat est **inconnu** : vérifie la conversation, rien n'est renvoyé automatiquement.
+- Une alerte donne le résultat : envoyé, non envoyé (connexion expirée, quota épuisé, conversation introuvable, réseau) ou manqué.
+- Chaque tâche en attente a un bouton Annuler.
+
+Limites : message unique (pas de répétition), Claude et Codex seulement. Antigravity et les applications de bureau n'offrent pas d'envoi à une conversation existante : rien n'est tenté pour eux.
+
 ### Sauvegarder les réglages
 
 Réglages > Aide > « Sauvegarder les réglages » :
@@ -173,6 +189,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `diagnostic.py` | Diagnostic local et rapport expurgé (noms, e-mails, chemins, jetons) |
 | `relaunch.py` | Retrouve les comptes à rouvrir après une mise à jour de Claude ou Codex |
 | `backup.py` | Export et restauration des réglages |
+| `scheduler.py` | Messages planifiés : tâches, règles de retard, lancement des commandes officielles |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
 Pour compiler l'application, double-clique sur `build.bat` : il crée `Quotax.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :

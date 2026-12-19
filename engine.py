@@ -122,10 +122,10 @@ UPSTREAM_REPO = "Zoltak-Dev/ai-multi-instance"
 UPSTREAM_VERSION = "2.1.0"
 # What makes a Git checkout outdated. "app" is compared as a whole folder.
 _SOURCE_UPDATE_FILES = {"main.py", "engine.py", "usage.py", "launcher.pyw", "afk.py",
-                        "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "relaunch.py", "preflight.py", "build.bat", "app"}
+                        "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "scheduler.py", "relaunch.py", "preflight.py", "build.bat", "app"}
 # Release ZIP updates.
 _ZIP_ROOT = "Multi-Claude/"
-_ZIP_REQUIRED = ("Quotax.exe", "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "relaunch.py", "preflight.py", "engine.py", "usage.py",
+_ZIP_REQUIRED = ("Quotax.exe", "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "scheduler.py", "relaunch.py", "preflight.py", "engine.py", "usage.py",
                  "main.py", "afk.py", "launcher.pyw")
 _USER_DIRS = ("ClaudeProfiles", "CodexProfiles", "data")
 _BACKUP_DIRNAME = "previous-version"

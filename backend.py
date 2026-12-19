@@ -13,6 +13,8 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -59,6 +61,7 @@ import diagnostic  # noqa: E402
 import backup  # noqa: E402
 import history  # noqa: E402
 import relaunch  # noqa: E402
+import scheduler  # noqa: E402
 import engine  # noqa: E402
 import main as manager  # noqa: E402
 import usage  # noqa: E402
@@ -154,6 +157,10 @@ class Backend:
         self.history = history.History(engine.RUNTIME_DIR / "quota-history.jsonl")
         self.alerts = alerts.Alerts(engine.RUNTIME_DIR / "alerts.json", engine._write_atomic)
         self.codex_main: str | None = None
+        self.sending = ThreadPoolExecutor(max_workers=1)  # un message planifié à la fois, sans bloquer la boucle
+        self.plans = scheduler.Scheduler(engine.RUNTIME_DIR / "scheduled.json", engine._write_atomic,
+                                         runner=self.send_planned, busy=self.plan_busy, notify=self.plan_done, check=self.plan_check)
+        self.session_list: dict = {"app": "", "name": None, "items": []}
         self.interrupted = False
         # Fermer pour de bon un compte dont la fenêtre est fermée mais qui tourne encore en arrière-plan.
         self.options_file = engine.RUNTIME_DIR / "options.json"
@@ -488,7 +495,7 @@ class Backend:
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
         return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "restored": self.restored, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
-                "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()),
+                "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()), "plans": self.plans.state(), "sessions": self.session_list,
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
                          for app in engine.APPS.values()]
@@ -535,6 +542,7 @@ class Backend:
                 self.fetch()
             if now >= self.next_check:
                 self.check_update()
+            self.plan_tick()
             self.alert_quotas()
             state = json.dumps(self.state(), ensure_ascii=False)
             if state != self.sent:
@@ -581,6 +589,8 @@ class Backend:
             self.update = {"version": version, "url": url, "auto": auto, "step": ""}
         elif kind == "installed":
             self.update = {**self.update, "step": data[0]}
+        elif kind == "sessions":
+            self.session_list = {"app": data[0], "name": data[1], "items": data[2]}
         elif kind == "diagnosed":
             self.diagnostic, self.diagnosing = data[0], False
         elif kind == "ask":
@@ -617,6 +627,14 @@ class Backend:
         elif kind == "history" and order.get("set") == "clear":
             self.history.clear()
             self.say("Historique effacé", "ok")
+        elif kind == "sessions":
+            self.list_sessions(app_key, name)
+        elif kind == "plan":
+            self.plan(order)
+        elif kind == "plan_cancel":
+            self.plans.cancel(str(order.get("id")))
+        elif kind == "plan_forget":
+            self.plans.forget(str(order.get("id")))
         elif kind == "diagnostic":
             self.diagnose()
         elif kind == "check_update":
@@ -632,6 +650,94 @@ class Backend:
                                      "restart": self.restart_antigravity}[kind], daemon=True).start()
         elif app_key in DISPLAY and kind == "rename":
             self.rename((app_key, name), str(order.get("label") or ""))
+
+    # --- Messages planifiés --- #
+    @staticmethod
+    def config_home(app_key: str, name: str | None) -> Path | None:
+        """Dossier d'état de la ligne de commande de ce compte, s'il en a un propre ; None = celui de l'utilisateur."""
+        sub = ".claude" if app_key == "claude" else ".codex"
+        if name is not None:
+            folder = DATA_HOME / engine.APPS[app_key].profiles_dirname / name / sub
+            return folder if folder.is_dir() else None
+        return None
+
+    def cli_home(self, app_key: str, name: str | None) -> Path:
+        return self.config_home(app_key, name) or Path.home() / (".claude" if app_key == "claude" else ".codex")
+
+    def cli_env(self, app_key: str, name: str | None) -> dict:
+        env = dict(os.environ)
+        own = self.config_home(app_key, name)
+        env["CLAUDE_CONFIG_DIR" if app_key == "claude" else "CODEX_HOME"] = str(own or self.cli_home(app_key, name))
+        return env
+
+    def known_sessions(self, app_key: str, name: str | None, limit: int = 25) -> list[dict]:
+        home = self.cli_home(app_key, name)
+        return scheduler.claude_sessions(home, limit) if app_key == "claude" else scheduler.codex_sessions(home, limit)
+
+    def list_sessions(self, app_key: str | None, name: str | None) -> None:
+        if app_key not in scheduler.CLI:
+            return
+
+        def work() -> None:
+            self.messages.put(("sessions", app_key, name, self.known_sessions(app_key, name)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def next_reset(self, key: Key) -> float | None:
+        result = self.result(key)
+        if result is None or not result.ok:
+            return None
+        rows = [row for row in result.rows if row[0][:-1].isdigit()]
+        rows.sort(key=lambda row: row[0] != "5h")
+        seconds = usage._reset_seconds(rows[0][2]) if rows else None
+        return None if seconds is None else time.time() + max(0, seconds) + 30  # un peu après, le temps que le quota soit servi
+
+    def plan(self, order: dict) -> None:
+        key = (order.get("app"), order.get("name") or None)
+        if order.get("when") == "reset":
+            at = self.next_reset(key) if key[0] in scheduler.CLI else None
+            if at is None:
+                self.say("Heure du prochain reset inconnue : choisis une heure précise.", "error")
+                return
+            order = {**order, "at": at}
+        task_id, error = self.plans.add(order)
+        if error:
+            self.say(error, "error")
+        else:
+            self.say("Message planifié à " + time.strftime("%H:%M le %d/%m", time.localtime(order["at"])), "ok")
+
+    def plan_check(self, task: dict) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", task["session"]):
+            return "Identifiant de conversation invalide."
+        key = (task["app"], task["name"])
+        if task["app"] == "claude":
+            if not any(self.cli_home("claude", task["name"]).glob(f"projects/*/{task['session']}.jsonl")):
+                return "Conversation introuvable pour ce compte."
+        elif task["session"] not in {s["id"] for s in self.known_sessions(*key, limit=500)}:
+            return "Conversation introuvable pour ce compte."
+        if shutil.which(scheduler.CLI[task["app"]]) is None:
+            return f"La commande « {scheduler.CLI[task['app']]} » est introuvable sur ce PC."
+        return ""
+
+    def plan_busy(self, task: dict) -> bool:
+        return self.working((task["app"], task["name"]))["busy"] > 0
+
+    def send_planned(self, task: dict) -> tuple[str, str]:
+        exe = shutil.which(scheduler.CLI[task["app"]])
+        return scheduler.real_runner(task, self.cli_env(task["app"], task["name"]), exe)
+
+    def plan_done(self, task: dict) -> None:
+        label = self.label((task["app"], task["name"]))
+        what = {"done": "message planifié envoyé", "failed": "message planifié non envoyé",
+                "missed": "message planifié manqué", "unknown": "message planifié : résultat inconnu"}.get(task["status"])
+        if what:
+            detail = "" if task["status"] == "done" else f" ({task['detail']})"
+            self.alerts.push("done", (task["app"], task["name"]), f"{label} : {what}{detail}", time.time())
+
+    def plan_tick(self) -> None:
+        task = self.plans.tick()
+        if task is not None:
+            self.sending.submit(self.plans.execute, task)
 
     # --- Diagnostic --- #
     def diagnose(self) -> None:

@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
-    "Quotax.exe", "MultiClaude.exe", "backend.py", "activity.py", "preflight.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "relaunch.py", "engine.py", "usage.py", "main.py", "afk.py", "launcher.pyw",
+    "Quotax.exe", "MultiClaude.exe", "backend.py", "activity.py", "preflight.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "scheduler.py", "relaunch.py", "engine.py", "usage.py", "main.py", "afk.py", "launcher.pyw",
     "LICENSE", "README.md", "CHANGELOG.md",
     "docs/ilot.png", "docs/repos.png", "docs/styles.png", "docs/verre.png", "docs/menus.png",
 ]
