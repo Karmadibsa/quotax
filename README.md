@@ -108,6 +108,10 @@ Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d
 
 Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
 
+### Pastille dans la barre des tâches
+
+Dans **Réglages > Comptes**, chaque compte a un réglage *Pastille dans la barre des tâches* : *Aucune* (par défaut), *Couleur* ou *Initiale*. Quotax pose alors une petite pastille (couleur stable par compte, ou première lettre du nom) sur le bouton de chaque fenêtre ouverte de ce compte, avec l'API de Windows prévue pour cela. Seules les fenêtres des processus que Quotax attribue au compte sont touchées, rien n'est écrit dans l'application ni son installation, et les pastilles sont retirées dès que tu les coupes ou que tu quittes Quotax. Si Quotax est arrêté de force, une pastille reste jusqu'à la fermeture de la fenêtre. Une application qui pose elle-même une pastille (compteur de notifications) prend la place de celle de Quotax. Quotax ne change ni l'icône du bouton ni le regroupement : cela demanderait de modifier l'identité de la fenêtre d'une autre application, ce qui n'est pas fiable de l'extérieur (applications MSIX, boutons épinglés).
+
 ### Mode économie
 
 Le réglage **Mode économie** a trois choix : *Auto* (par défaut), *Toujours* et *Jamais*. En *Auto*, il s'active sur batterie ou quand l'économie d'énergie de Windows est en route. Actif, Quotax relève l'activité toutes les 6 s au lieu de 2, scanne les fenêtres toutes les 45 s au lieu de 15, lit les quotas toutes les 15 min au lieu de 5, remplace le verre flouté par la teinte seule et coupe les animations. Les alertes restent actives ; l'heure du dernier relevé reste affichée. Le changement de source est détecté par Windows, l'économie d'énergie par une lecture par minute.

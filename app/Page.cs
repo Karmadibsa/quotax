@@ -605,6 +605,14 @@ namespace MultiClaude
                     second.Children.Add(bell);
                 }
                 body.Children.Add(second);
+                var badges = new[] { "off", "dot", "initial" };
+                var third = new DockPanel { Margin = new Thickness(37, 8, 0, 0), LastChildFill = false };
+                third.Children.Add(Ui.Text("Pastille dans la barre des tâches", 12, "Muted"));
+                var badge = Choice(new[] { "Aucune", "Couleur", "Initiale" }, Array.IndexOf(badges, Settings.Badge(key)),
+                    rank => { Settings.SetBadge(key, badges[rank]); shell.Mark(); });
+                badge.Margin = new Thickness(10, 0, 0, 0);
+                third.Children.Add(badge);
+                body.Children.Add(third);
                 if (k < accounts.Count - 1) body.Children.Add(new Border { Height = 1, Background = Ui.Brush("Line"), Margin = new Thickness(0, 14, 0, 0) });
             }
 

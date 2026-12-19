@@ -507,6 +507,20 @@ namespace MultiClaude
             return SetForegroundWindow(found);
         }
 
+        // Les fenêtres principales (visibles, sans parent, avec un titre) de ces processus : celles qui ont un bouton de barre des tâches.
+        public static List<IntPtr> WindowsOf(ICollection<int> pids)
+        {
+            var found = new List<IntPtr>();
+            EnumWindows((window, data) =>
+            {
+                int pid;
+                GetWindowThreadProcessId(window, out pid);
+                if (pids.Contains(pid) && IsWindowVisible(window) && GetWindow(window, 4) == IntPtr.Zero && GetWindowTextLength(window) > 0) found.Add(window);
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
         public static bool PointerOnTaskbar()
         {
             POINT point;
@@ -600,6 +614,25 @@ namespace MultiClaude
         {
             get { using (var key = Registry.CurrentUser.OpenSubKey(Key)) return key == null ? "" : key.GetValue("Announced") as string ?? ""; }
             set { using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue("Announced", value); }
+        }
+
+        // Pastille de barre des tâches d'un compte : « off » (par défaut), « dot » (couleur), « initial ».
+        public static string Badge(string account)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(Key + @"\Badge"))
+            {
+                var value = key == null ? null : key.GetValue(account) as string;
+                return value == "dot" || value == "initial" ? value : "off";
+            }
+        }
+
+        public static void SetBadge(string account, string mode)
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(Key + @"\Badge"))
+            {
+                if (mode == "off") key.DeleteValue(account, false);
+                else key.SetValue(account, mode);
+            }
         }
 
         public static bool Tones { get { return Read("Tones", 1) != 0; } set { Write("Tones", value ? 1 : 0); } }  // couleur d'état des comptes
@@ -872,6 +905,7 @@ namespace MultiClaude
             raw = state;
             last = state = Shield.Mask(state, Discreet);
             stamp = DateTime.Now;
+            Mark();
             if (Ui.Flag(state, "saving") != Saver.On) Engine.Send("do", "saver", "value", Saver.On);  // aussi après un redémarrage du moteur
             if (imported) { Settings.Reload(); Restyle(Settings.Style); }
             Bar.Apply(state);
@@ -1086,8 +1120,31 @@ namespace MultiClaude
             next.Appear(Bar.Bounds());
         }
 
+        // Les pastilles de barre des tâches : seulement les fenêtres des processus que le moteur attribue à un compte.
+        public void Mark()
+        {
+            var wanted = new Dictionary<IntPtr, Badges.Mark>();
+            // Les vrais comptes, pas ceux du mode discret : le réglage de chacun est rangé sous son vrai nom.
+            foreach (var account in Ui.List(raw, "apps").SelectMany(app => Ui.List(app, "accounts")))
+            {
+                var key = KeyOf(account);
+                var mode = Settings.Badge(key);
+                if (mode == "off" || !Ui.Flag(account, "running")) continue;
+                var label = Ui.Str(account, "label");
+                var name = Ui.Str(account, "name");
+                var initial = (name != "" ? name : label).Trim();
+                initial = initial == "" || Settings.Discreet ? "" : initial.Substring(0, 1).ToUpperInvariant();
+                if (Settings.Discreet) label = "";
+                var pids = ((IEnumerable)account["pids"]).Cast<object>().Select(Convert.ToInt32).ToList();
+                foreach (var window in Native.WindowsOf(pids))
+                    wanted[window] = new Badges.Mark { Mode = mode, Color = Badges.ColorOf(key), Initial = initial, Tip = label };
+            }
+            Badges.Sync(wanted);
+        }
+
         public void Quit()
         {
+            Badges.Clear();
             Keys.Stop();
             Tray.Hide();
             Engine.Stop();
