@@ -835,7 +835,8 @@ namespace MultiClaude
         {
             try
             {
-                var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Program.Exe), "data", "multiclaude-error.log");
+                var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Program.Exe), "data", Program.ErrorLog);
+                if (!System.IO.File.Exists(file)) file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(file), "multiclaude-error.log");
                 if (!System.IO.File.Exists(file)) return "";
                 var last = System.IO.File.ReadAllText(file).Split(new[] { "\r\n\r\n" }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
                 return Clean(string.Join("\n", last.Split('\n').Take(8).Select(l => l.TrimEnd()).ToArray()),

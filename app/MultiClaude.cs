@@ -869,6 +869,19 @@ namespace MultiClaude
             Do("open", account);
         }
 
+        // Raccourci « fenêtre suivante » : passe au compte ouvert qui suit celui au premier plan, dans l'ordre de l'îlot.
+        public void NextWindow()
+        {
+            var open = Accounts().Where(a => Ui.Flag(a, "running") && a.ContainsKey("pids"))
+                .Select(a => ((IEnumerable)a["pids"]).Cast<object>().Select(Convert.ToInt32).ToList()).Where(p => p.Count > 0).ToList();
+            if (open.Count == 0) { Say("Aucun compte ouvert.", "info"); return; }
+            int pid;
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
+            int now = open.FindIndex(p => p.Contains(pid));
+            for (int step = 1; step <= open.Count; step++)
+                if (Native.BringForward(open[(now + step + open.Count) % open.Count])) return;
+        }
+
         public void Ask(Box next)
         {
             if (box != null) box.Close();
@@ -899,6 +912,26 @@ namespace MultiClaude
     static class Program
     {
         public static string Exe;
+
+        // Le journal des erreurs de l'interface : remplacé par un nouveau au-delà de 256 Ko, l'ancien gardé en « .old ».
+        public const string ErrorLog = "quotax-error.log";
+        public static void LogError(string folder, string text)
+        {
+            try
+            {
+                var data = Path.Combine(folder, "data");
+                Directory.CreateDirectory(data);
+                var file = Path.Combine(data, ErrorLog);
+                if (File.Exists(file) && new FileInfo(file).Length > 256 * 1024)
+                {
+                    File.Delete(file + ".old");
+                    File.Move(file, file + ".old");
+                }
+                File.AppendAllText(file, DateTime.Now + " " + text + "\r\n\r\n");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
 
         [STAThread]
         static int Main(string[] args)
@@ -947,8 +980,7 @@ namespace MultiClaude
                 };
                 app.DispatcherUnhandledException += (s, e) =>
                 {
-                    Directory.CreateDirectory(Path.Combine(folder, "data"));
-                    File.AppendAllText(Path.Combine(folder, "data", "multiclaude-error.log"), DateTime.Now + " " + e.Exception + "\r\n\r\n");
+                    Program.LogError(folder, e.Exception.ToString());
                 };
                 return app.Run();
             }
