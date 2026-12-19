@@ -501,8 +501,12 @@ namespace MultiClaude
 
     static class Settings
     {
-        // Les tests automatiques pointent vers une clé de registre à part (QUOTAX_REGKEY) : jamais les vrais réglages.
-        static readonly string Key = Environment.GetEnvironmentVariable("QUOTAX_REGKEY") ?? @"Software\Quotax";
+        const string RealKey = @"Software\Quotax";
+        // Un autre dossier du registre pour les essais (--settings-key) et les tests automatiques (QUOTAX_REGKEY) :
+        // l'installation réelle n'est pas touchée.
+        static readonly string DefaultKey = Environment.GetEnvironmentVariable("QUOTAX_REGKEY") ?? RealKey;
+        public static string Key = DefaultKey;
+        public static bool Isolated { get { return Key != RealKey; } }
         const string OldKey = @"Software\MultiClaude";  // avant le changement de nom
         const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -623,15 +627,41 @@ namespace MultiClaude
             }
         }
 
+        static string RunName { get { return Isolated ? "QuotaxEssai" : "Quotax"; } }
+
+        // Premier lancement : aucun réglage, ni de Quotax ni de Multi-Claude, et pas de lancement au démarrage.
+        // À lire avant Migrate, qui recopie les réglages de l'ancien nom.
+        public static bool IsFirstRun()
+        {
+            try
+            {
+                using (var now = Registry.CurrentUser.OpenSubKey(Key))
+                {
+                    if (now != null) return false;
+                    if (Isolated) return true;
+                }
+                using (var old = Registry.CurrentUser.OpenSubKey(OldKey)) if (old != null) return false;
+                using (var run = Registry.CurrentUser.OpenSubKey(Run))
+                    return run == null || (run.GetValue("Quotax") == null && run.GetValue("MultiClaude") == null);
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException)) throw;
+                return false;  // en cas de doute, ne pas déranger
+            }
+        }
+
+        public static bool Welcomed { get { return Read("Welcomed", 0) != 0; } set { Write("Welcomed", value ? 1 : 0); } }
+
         public static bool AtStartup
         {
-            get { using (var key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue("Quotax") != null; }
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue(RunName) != null; }
             set
             {
                 using (var key = Registry.CurrentUser.CreateSubKey(Run))
                 {
-                    if (value) key.SetValue("Quotax", "\"" + Program.Exe + "\"");
-                    else key.DeleteValue("Quotax", false);
+                    if (value) key.SetValue(RunName, "\"" + Program.Exe + "\"");
+                    else key.DeleteValue(RunName, false);
                 }
             }
         }
@@ -691,6 +721,28 @@ namespace MultiClaude
             Keys.Start(this);
         }
 
+        WelcomeWindow welcome;
+        public Dictionary<string, object> Discovery
+        {
+            get
+            {
+                var map = new Dictionary<string, object>();
+                if (last != null && last.ContainsKey("discovery") && last["discovery"] is IEnumerable && !(last["discovery"] is string)) map["items"] = last["discovery"];
+                return map;
+            }
+        }
+        public bool Discovered { get { return last != null && last.ContainsKey("discovery") && last["discovery"] != null; } }
+
+        // L'assistant de bienvenue : une seule fenêtre ; la recherche part tout de suite.
+        public void Welcome()
+        {
+            if (welcome != null) { welcome.Activate(); return; }
+            Engine.Send("do", "discover");
+            welcome = new WelcomeWindow(this);
+            welcome.Show();
+        }
+        public void WelcomeClosed(WelcomeWindow closed) { if (welcome == closed) welcome = null; }
+
         public bool Fresh;  // première ouverture après une mise à jour
         public Dictionary<string, object> Update { get { return last != null && last.ContainsKey("update") ? Ui.Map(last["update"]) : null; } }
         public Dictionary<string, object> Diagnostic { get { return last != null && last.ContainsKey("diagnostic") ? Ui.Map(last["diagnostic"]) : null; } }
@@ -739,6 +791,7 @@ namespace MultiClaude
             Bar.Apply(state);
             Tray.Update();
             if (page != null) page.Refresh();
+            if (welcome != null) welcome.Refresh();
             if (Interrupted && !interrupted) Say("Une connexion Claude est en cours ou a été interrompue. Pour la restaurer : bouton rond de l'îlot.", "error");
 
             var status = Ui.Map(state["status"]);
@@ -967,7 +1020,10 @@ namespace MultiClaude
                 Process.Start(new ProcessStartInfo(renamed, forwarded) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Exe) });
                 return 0;
             }
-            Settings.Migrate();
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "--settings-key" && args[i + 1].StartsWith(@"Software\Quotax")) Settings.Key = args[i + 1];
+            bool welcome = Settings.IsFirstRun() || args.Contains("--welcome");
+            if (!Settings.Isolated) Settings.Migrate();
             // Après une mise à jour : laisser l'ancienne version se fermer.
             bool fresh = args.Length == 2 && args[0] == "--after";
             int before;
@@ -975,9 +1031,9 @@ namespace MultiClaude
                 try { using (var old = Process.GetProcessById(before)) old.WaitForExit(15000); }
                 catch (ArgumentException) { }  // déjà fermée
             bool created;
-            using (var mutex = new Mutex(true, "MultiClaude.Single", out created))
+            using (var mutex = new Mutex(true, "MultiClaude.Single" + (Settings.Isolated ? ".Essai" : ""), out created))
             {
-                var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "MultiClaude.Show");
+                var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "MultiClaude.Show" + (Settings.Isolated ? ".Essai" : ""));
                 if (!created) { signal.Set(); return 0; }  // déjà lancée : ouvrir son menu
 
                 var folder = Path.GetDirectoryName(Exe);
@@ -994,6 +1050,7 @@ namespace MultiClaude
                 app.Startup += (s, e) =>
                 {
                     shell.Start(backend);
+                    if (welcome) shell.Welcome();
                     if (installed) Settings.StartMenuEntry();
                     new Thread(() =>
                     {

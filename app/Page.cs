@@ -798,6 +798,9 @@ namespace MultiClaude
             body.Children.Add(diagRow);
             if (shell.Diagnostic == null && !shell.Diagnosing) shell.Engine.Send("do", "diagnostic");
 
+            Head(body, "Assistant de bienvenue", "Revoir ce que Quotax a trouvé sur ce PC, choisir ce que l'îlot affiche et rappeler ses gestes et raccourcis.");
+            body.Children.Add(Push("Ouvrir l'assistant…", shell.Welcome));
+
             Head(body, "Sauvegarder les réglages", "Un fichier avec le style, les animations, l'îlot, les noms des comptes, les alertes et les options. Jamais les connexions, jetons, sessions, profils ni l'historique des quotas : à toi de les reconnecter sur un autre PC. Avant toute restauration, tu vois ce qui change et tu confirmes.");
             var saves = new StackPanel { Orientation = Orientation.Horizontal };
             saves.Children.Add(Push("Exporter…", SaveSettings));
@@ -877,7 +880,7 @@ namespace MultiClaude
         }
 
         // Toute la ligne répond au clic.
-        static CheckBox Switch(string text, string note, bool on, Action<bool> set)
+        internal static CheckBox Switch(string text, string note, bool on, Action<bool> set)
         {
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             words.Children.Add(Ui.Text(text, 13, "Ink"));
