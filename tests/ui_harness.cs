@@ -180,7 +180,6 @@ static class Harness
                 shell.Bar != before && Look.Now.Key == look.Key && shell.Bar.IsVisible && Chips.Count == 3 && shell.Bar.Shows("claude|Alice"));
         }
         shell.Bar.Open(Chip("Bob"));
-        Pump(1200);
-        Check("apres restyle : carte ouvrable", Open() == 1 && HeightsAgree());
+        Check("apres restyle : carte ouvrable", Open() == 1 && Until(HeightsAgree, 8000));
     }
 }

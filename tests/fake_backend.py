@@ -43,9 +43,10 @@ def beat():
 
 threading.Thread(target=beat, daemon=True).start()
 show("base")
-for line in sys.stdin:
+# Comme backend.py : .NET peut faire précéder la première ligne d'un BOM UTF-8, qui ferait perdre cet ordre.
+for line in sys.stdin.buffer:
     try:
-        order = json.loads(line)
+        order = json.loads(line.decode("utf-8-sig"))
     except ValueError:
         continue
     if order.get("do") == "scenario":
