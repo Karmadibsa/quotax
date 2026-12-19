@@ -26,6 +26,7 @@
 - Nouvelle rubrique « Historique » : ce qui restait sur chaque quota, sur 24 heures ou 7 jours, avec export CSV. Gardé 30 jours sur ce PC.
 - L'infobulle d'un compte annonce à quelle heure il serait vide au rythme actuel, ou qu'il tiendra jusqu'à la remise à zéro.
 - Réglages > Aide > « Sauvegarder les réglages » : export des réglages (style, animations, îlot, noms des comptes, alertes, options) dans un fichier JSON, et restauration avec aperçu des changements et confirmation. Une copie des réglages actuels est gardée avant chaque restauration, avec un bouton pour l'annuler. Jamais de connexion, jeton, session, profil ni historique dans le fichier ; un fichier abîmé ou trop récent ne change rien.
+- Chaque compte peut avoir une **description** (80 caractères, par exemple « client X, projet Y »), une **couleur** choisie dans une palette de 7 teintes lisibles aussi en daltonisme, et un **émoji ou une initiale** affiché à la place de l'icône dans l'îlot. Clic droit > « Description et couleur… », ou « Identité » dans Réglages > Comptes. La couleur borde la carte du compte, la description apparaît dans le détail au survol et dans les réglages. Rangé dans `labels.json` et inclus dans la sauvegarde des réglages ; renommer ou décrire un compte ne touche jamais à son profil, et rien n'est envoyé nulle part.
 
 ## Quotax v3.5.0 — Alertes, réglages et mises à jour
 

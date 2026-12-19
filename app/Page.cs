@@ -111,7 +111,7 @@ namespace MultiClaude
             if (tab == "Historique") return Seen(shell.HistoryFile) + string.Join(",", shell.Accounts().Select(a => Ui.Str(a, "label")).ToArray());
             if (tab == "Aide") return shell.Version + Ui.Str(shell.Update, "version") + Ui.Str(shell.Update, "step") + shell.Diagnosing + Ui.Str(shell.Diagnostic, "text").Length;
             if (tab != "Comptes") return "";
-            return string.Join("\n", shell.Accounts().Select(a => Shell.KeyOf(a) + Ui.Str(a, "label") + Ui.Flag(a, "running") + Ui.Flag(a, "signed_out") + Ui.Str(a, "icon")).ToArray());
+            return string.Join("\n", shell.Accounts().Select(a => Shell.KeyOf(a) + Ui.Str(a, "label") + Ui.Flag(a, "running") + Ui.Flag(a, "signed_out") + Ui.Str(a, "icon") + Ui.Str(a, "note") + Ui.Str(a, "tint") + Ui.Str(a, "glyph")).ToArray());
         }
 
         void Build()
@@ -436,6 +436,9 @@ namespace MultiClaude
                 var acts = new StackPanel { Orientation = Orientation.Horizontal };
                 DockPanel.SetDock(acts, Dock.Right);
                 acts.Children.Add(Push("Renommer", () => shell.Menus.Rename(shell.Find(key) ?? account), Ui.Str(account, "label")));
+                var look = Push("Identité", () => shell.Menus.Identity(shell.Find(key) ?? account), Ui.Str(account, "label"));
+                look.Margin = new Thickness(8, 0, 0, 0);
+                acts.Children.Add(look);
                 if (running)
                 {
                     var again = Push("Redémarrer", () => shell.Do("restart", shell.Find(key) ?? account), Ui.Str(account, "label"));
@@ -446,12 +449,26 @@ namespace MultiClaude
                 open.Margin = new Thickness(8, 0, 0, 0);
                 acts.Children.Add(open);
                 top.Children.Add(acts);
-                var icon = new Image { Source = Icons.Get(Ui.Str(account, "icon")), Width = 26, Height = 26, Margin = new Thickness(0, 0, 11, 0), VerticalAlignment = VerticalAlignment.Center };
-                RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-                top.Children.Add(icon);
+                top.Children.Add(Ui.Stripe(account, 30, new Thickness(0, 0, 8, 0)));
+                if (Ui.Str(account, "glyph") != "")
+                {
+                    var mark = Ui.Text(Ui.Str(account, "glyph"), 20, "Ink");
+                    mark.Width = 26;
+                    mark.TextAlignment = TextAlignment.Center;
+                    mark.Margin = new Thickness(0, 0, 11, 0);
+                    mark.TextTrimming = TextTrimming.None;
+                    top.Children.Add(mark);
+                }
+                else
+                {
+                    var icon = new Image { Source = Icons.Get(Ui.Str(account, "icon")), Width = 26, Height = 26, Margin = new Thickness(0, 0, 11, 0), VerticalAlignment = VerticalAlignment.Center };
+                    RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+                    top.Children.Add(icon);
+                }
                 var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 names.Children.Add(Ui.Text(Ui.Str(account, "label"), 14, "Ink", true));
                 names.Children.Add(Ui.Text((app == "codex" ? "Codex, " : app == "antigravity" ? "" : "Claude, ") + (login ? "déconnecté" : running ? "ouvert" : "fermé"), 12, "Muted"));
+                if (Ui.Str(account, "note") != "") names.Children.Add(Ui.Text(Ui.Str(account, "note"), 12, "Muted"));
                 top.Children.Add(names);
                 body.Children.Add(top);
 

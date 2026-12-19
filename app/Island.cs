@@ -246,6 +246,7 @@ namespace MultiClaude
         const double Swell = 1.4;
         readonly Arc arc = new Arc();
         readonly Image icon = new Image { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock glyph = new TextBlock { FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         readonly ScaleTransform loupe = new ScaleTransform(1, 1);
         bool working;
 
@@ -255,6 +256,7 @@ namespace MultiClaude
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
             Children.Add(arc);
             Children.Add(icon);
+            Children.Add(glyph);
             RenderTransformOrigin = new Point(0.5, 0.5);
             RenderTransform = loupe;
         }
@@ -266,10 +268,14 @@ namespace MultiClaude
         }
 
         // left vaut -1 quand le quota n'est pas connu : l'anneau reste vide.
-        public void Show(int left, ImageSource image, bool dim)
+        public void Show(int left, ImageSource image, bool dim, string letters = "")
         {
             Opacity = dim ? 0.55 : 1;
             icon.Source = image;
+            icon.Visibility = letters == "" ? Visibility.Visible : Visibility.Collapsed;
+            glyph.Visibility = letters == "" ? Visibility.Collapsed : Visibility.Visible;
+            glyph.Text = letters;
+            glyph.Foreground = Ui.Brush("Ink");
             arc.Stroke = Ui.Level(Math.Max(0, left));
             arc.InvalidateVisual();
             Motion.Run(arc, Arc.LevelProperty, Math.Max(0, left), 700);
@@ -511,6 +517,8 @@ namespace MultiClaude
     class Brief : StackPanel
     {
         readonly Image icon = new Image { Width = 18, Height = 18 };
+        readonly TextBlock glyph = new TextBlock { FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+        readonly Border accent = Ui.Stripe(new Dictionary<string, object>(), 16, new Thickness(0, 0, 5, 0));
         readonly Border flag = new Border
         {
             Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = Ui.Brush("Low"), Visibility = Visibility.Collapsed,
@@ -529,7 +537,9 @@ namespace MultiClaude
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
             var corner = new Grid { Margin = new Thickness(0, 0, 4, 0) };
             corner.Children.Add(icon);
+            corner.Children.Add(glyph);
             corner.Children.Add(flag);
+            Children.Add(accent);
             Children.Add(corner);
             Children.Add(quotas);
             Children.Add(tally);
@@ -540,7 +550,14 @@ namespace MultiClaude
             bool running = Ui.Flag(account, "running");
             Opacity = 1;
             icon.Source = Icons.Get(Ui.Str(account, "icon"));
-            icon.Opacity = quotas.Opacity = Ui.Str(account, "stale") != "" || !running ? 0.5 : 1;
+            var letters = Ui.Str(account, "glyph");
+            icon.Visibility = letters == "" ? Visibility.Visible : Visibility.Collapsed;
+            glyph.Visibility = letters == "" ? Visibility.Collapsed : Visibility.Visible;
+            glyph.Text = letters;
+            glyph.Foreground = Ui.Brush("Ink");
+            accent.Background = Ui.Tint(account) ?? Brushes.Transparent;
+            accent.Visibility = Ui.Tint(account) == null ? Visibility.Collapsed : Visibility.Visible;
+            icon.Opacity = glyph.Opacity = quotas.Opacity = Ui.Str(account, "stale") != "" || !running ? 0.5 : 1;
             flag.Visibility = running && Ui.Int(account, "waiting") > 0 ? Visibility.Visible : Visibility.Collapsed;
             tally.Show(account);
             title = Ui.Str(account, "short");
@@ -585,6 +602,7 @@ namespace MultiClaude
     {
         const double Tall = 50;
         public readonly Ring Ring = new Ring();
+        readonly Border accent = Ui.Stripe(new Dictionary<string, object>(), 30, new Thickness(0, 0, 5, 0));
         readonly Tally tally = new Tally(Orientation.Horizontal);
         readonly StackPanel heading = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
         readonly Grid table = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(5, 0, 0, 1) };
@@ -595,6 +613,7 @@ namespace MultiClaude
             for (int k = 0; k < 3; k++) table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Height = Tall;
             Margin = new Thickness(0, 0, 10, 0);
+            Children.Add(accent);
             Children.Add(Ring);
             Children.Add(table);
             Depth.Halo(table);
@@ -619,7 +638,9 @@ namespace MultiClaude
             var families = limits.GroupBy(l => Ui.Str(l, "group")).ToList();
             // L'anneau suit la limite la plus basse, celle qui arrêtera le travail ; avec plusieurs quotas, le moins entamé.
             int left = families.Count == 0 ? -1 : families.Max(f => f.Min(l => Ui.Int(l, "left")));
-            Ring.Show(left, Icons.Get(Ui.Str(account, "icon")), Ui.Str(account, "stale") != "" || !running);
+            Ring.Show(left, Icons.Get(Ui.Str(account, "icon")), Ui.Str(account, "stale") != "" || !running, Ui.Str(account, "glyph"));
+            accent.Background = Ui.Tint(account) ?? Brushes.Transparent;
+            accent.Visibility = Ui.Tint(account) == null ? Visibility.Collapsed : Visibility.Visible;
 
             table.Children.Clear();
             table.ColumnDefinitions.Clear();
@@ -947,6 +968,7 @@ namespace MultiClaude
             var tip = new StringBuilder(Ui.Str(account, "label") + (app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)"));
             tip.Append(Running ? ", ouvert" : ", fermé");
             if (doing != "") tip.Append(", " + doing);
+            if (Ui.Str(account, "note") != "") tip.Append("\n" + Ui.Str(account, "note"));
             foreach (var limit in limits)
             {
                 var reset = Ui.Str(limit, "reset");
@@ -977,14 +999,33 @@ namespace MultiClaude
             Grid.SetIsSharedSizeScope(body, true);
             if (peek == null) return body;
             var top = new StackPanel { Orientation = Orientation.Horizontal };
-            var icon = new Image { Source = Icons.Get(Ui.Str(peek, "icon")), Width = 16, Height = 16, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
-            top.Children.Add(icon);
+            top.Children.Add(Ui.Stripe(peek, 16, new Thickness(0, 0, 6, 0)));
+            if (Ui.Str(peek, "glyph") != "")
+            {
+                var mark = Ui.Text(Ui.Str(peek, "glyph"), 14, "Ink");
+                mark.Margin = new Thickness(0, 0, 7, 0);
+                mark.TextTrimming = TextTrimming.None;
+                top.Children.Add(mark);
+            }
+            else
+            {
+                var icon = new Image { Source = Icons.Get(Ui.Str(peek, "icon")), Width = 16, Height = 16, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+                RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+                top.Children.Add(icon);
+            }
             var head = new TextBlock { FontFamily = Ui.Font("Text"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
             head.Inlines.Add(new Run(Ui.Str(peek, "label")) { FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("Ink") });
             head.Inlines.Add(new Run("  " + (Running ? "ouvert" : "fermé") + (peekDoing == "" ? "" : ", " + peekDoing)) { Foreground = Ui.Brush("Muted"), FontSize = 11.5 });
             top.Children.Add(head);
             body.Children.Add(top);
+            if (Ui.Str(peek, "note") != "")
+            {
+                var note = Ui.Text(Ui.Str(peek, "note"), 11.5, "Muted");
+                note.TextWrapping = TextWrapping.Wrap;
+                note.MaxWidth = 300;
+                note.Margin = new Thickness(0, 3, 0, 0);
+                body.Children.Add(note);
+            }
             foreach (var flag in flags.ToList())
             {
                 var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 1) };
