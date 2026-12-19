@@ -107,6 +107,7 @@ namespace MultiClaude
             if (running) items.Add(Item("Redémarrer", () => shell.Do("restart", account)));  // une session au travail : le moteur demande d'abord
             if (running) items.Add(Item("Fermer…", () => AskClose(account)));
             items.Add(Item("Renommer…", () => Rename(account)));
+            items.Add(Item("Description et couleur…", () => Identity(account)));
             var alerts = shell.Alerts;
             if (alerts != null)
                 items.Add(Toggle("Alertes de ce compte", !Words(alerts, "muted").Contains(key), on => shell.Engine.Send("do", "alerts", "set", "account", "account", key, "value", on)));
@@ -160,6 +161,55 @@ namespace MultiClaude
         {
             shell.Ask(new Box("Nom affiché. Vide pour revenir à « " + Ui.Str(account, "original") + " ».", "Enregistrer",
                 text => shell.Do("rename", account, "label", text), null, Ui.Str(account, "label")));
+        }
+
+        // Palette accessible (Okabe-Ito) : mêmes identifiants que le moteur, qui seul valide ce qui est enregistré.
+        static readonly string[][] Palette =
+        {
+            new[] { "orange", "Orange", "#E69F00" }, new[] { "sky", "Bleu ciel", "#56B4E9" }, new[] { "green", "Vert", "#009E73" },
+            new[] { "yellow", "Jaune", "#F0E442" }, new[] { "blue", "Bleu", "#0072B2" }, new[] { "red", "Rouge", "#D55E00" }, new[] { "pink", "Rose", "#CC79A7" },
+        };
+
+        // Description, couleur et glyphe d'un compte. Le dossier du profil ne bouge pas ; un champ vide efface la valeur.
+        public void Identity(Dictionary<string, object> account)
+        {
+            string color = Ui.Str(account, "color");
+            TextBox note = null, glyph = null;
+            shell.Ask(new Box("Description et couleur de « " + Ui.Str(account, "label") + " ».", "Enregistrer",
+                text => shell.Do("identity", account, "note", note.Text, "color", color, "glyph", glyph.Text), null, null, body =>
+                {
+                    body.Children.Add(Ui.Text("Description, 80 caractères au plus", 12, "Muted"));
+                    ((TextBlock)body.Children[body.Children.Count - 1]).Margin = new Thickness(0, 10, 0, 3);
+                    note = new TextBox { Text = Ui.Str(account, "note"), MaxLength = 80 };
+                    AutomationProperties.SetName(note, "Description du compte");
+                    body.Children.Add(note);
+                    body.Children.Add(Ui.Text("Couleur", 12, "Muted"));
+                    ((TextBlock)body.Children[body.Children.Count - 1]).Margin = new Thickness(0, 10, 0, 3);
+                    var swatches = new WrapPanel();
+                    var chosen = new List<Border>();
+                    Action paint = () => { foreach (var s in chosen) s.BorderBrush = (string)s.Tag == color ? Ui.Brush("Ink") : Brushes.Transparent; };
+                    Action<string, string, Brush> add = (id, name, fill) =>
+                    {
+                        var swatch = new Border { Tag = id, Width = 26, Height = 26, CornerRadius = new CornerRadius(13), BorderThickness = new Thickness(2.5), Margin = new Thickness(0, 0, 6, 0),
+                                                  Background = fill, Focusable = true, Cursor = Cursors.Hand, ToolTip = name };
+                        AutomationProperties.SetName(swatch, name);
+                        Action pick = () => { color = id; paint(); };
+                        swatch.MouseLeftButtonUp += (s, e) => pick();
+                        swatch.KeyDown += (s, e) => { if (e.Key == Key.Space || e.Key == Key.Enter) { pick(); e.Handled = true; } };
+                        chosen.Add(swatch);
+                        swatches.Children.Add(swatch);
+                    };
+                    add("", "Aucune couleur", Ui.Brush("Track"));
+                    foreach (var tint in Palette) add(tint[0], tint[1], (Brush)new BrushConverter().ConvertFromString(tint[2]));
+                    paint();
+                    body.Children.Add(swatches);
+                    body.Children.Add(Ui.Text("Émoji ou initiale, à la place de l'icône dans l'îlot", 12, "Muted"));
+                    ((TextBlock)body.Children[body.Children.Count - 1]).Margin = new Thickness(0, 10, 0, 3);
+                    glyph = new TextBox { Text = Ui.Str(account, "glyph"), MaxLength = 8, Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
+                    AutomationProperties.SetName(glyph, "Émoji ou initiale");
+                    body.Children.Add(glyph);
+                    return note;
+                }));
         }
 
         public void Add(string app, string display)
@@ -245,7 +295,7 @@ namespace MultiClaude
         readonly Action refuse;
         bool answered;
 
-        public Box(string text, string yes, Action<string> accept, Action refuse, string value = null) : base(340)
+        public Box(string text, string yes, Action<string> accept, Action refuse, string value = null, Func<StackPanel, UIElement> extra = null) : base(340)
         {
             this.accept = accept;
             this.refuse = refuse;
@@ -260,6 +310,7 @@ namespace MultiClaude
                 AutomationProperties.SetName(field, text);
                 body.Children.Add(field);
             }
+            UIElement first = extra == null ? null : extra(body);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             var no = Ui.Button("Annuler", "Soft", (s, e) => Answer(false, ""));
             var ok = Ui.Button(yes, "Primary", (s, e) => Answer(true, field == null ? "" : field.Text));
@@ -276,7 +327,7 @@ namespace MultiClaude
             Loaded += (s, e) =>
             {
                 Activate();
-                if (field != null) { field.Focus(); field.SelectAll(); } else no.Focus();  // Entrée ne ferme rien par accident
+                if (field != null) { field.Focus(); field.SelectAll(); } else if (first != null) first.Focus(); else no.Focus();  // Entrée ne ferme rien par accident
             };
             Closed += (s, e) => { if (!answered) { answered = true; if (refuse != null) refuse(); } };
         }

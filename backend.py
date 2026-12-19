@@ -176,6 +176,7 @@ class Backend:
         self.scan_lock = threading.Lock()
         self.running: dict[Key, list[int]] = {}  # processus de chaque compte ouvert
         self.labels = self.load_labels()
+        self.identity = self.load_identity()
         self.icons: dict[str, str] = {}  # application -> fichier où lire son icône
         self.work: dict[Key, dict[str, int]] = {}  # sessions busy / waiting / idle de chaque compte
         self.agy = activity.Antigravity(os.environ["LOCALAPPDATA"], engine.RUNTIME_DIR / "antigravity.json")
@@ -252,6 +253,21 @@ class Backend:
         except (OSError, ValueError):
             return {}
         return {k: v for k, v in data.items() if isinstance(v, str) and v} if isinstance(data, dict) else {}
+
+    @staticmethod
+    def load_identity() -> dict[str, dict]:
+        """Description, couleur et glyphe par compte, rangés dans labels.json sous « identity »."""
+        try:
+            data = json.loads(LABELS.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        raw = data.get("identity") if isinstance(data, dict) else None
+        return {k: v for k, v in raw.items() if backup.account_key(k) and backup.identity_ok(v)} if isinstance(raw, dict) else {}
+
+    def look(self, key: Key) -> dict:
+        found = self.identity.get(f"{key[0]}|{key[1] or ''}", {})
+        color = found.get("color", "")
+        return {"note": found.get("note", ""), "color": color, "tint": backup.PALETTE.get(color, ""), "glyph": found.get("glyph", "")}
 
     def alias(self, key: Key) -> str:
         return self.labels.get(f"{key[0]}|{key[1] or ''}", "")
@@ -517,7 +533,7 @@ class Backend:
         old = limits and (not opened or time.time() - self.agy.checked_at > 2 * self.pace("quota"))
         return {
             "app": AGY[0], "icon": self.icons.get(AGY[0], ""), "name": None, "label": self.label(AGY), "original": self.original(AGY),
-            "short": self.label(AGY), "pids": self.agy.pids, "running": opened,
+            "short": self.label(AGY), **self.look(AGY), "pids": self.agy.pids, "running": opened,
             "loading": opened and not limits and not issue, "issue": issue, "signed_out": False,
             "stale": stale_label(self.agy.checked_at, time.time(), self.pace("quota"), opened) if old else "",
             "limits": [{"group": limit["group"], "label": limit["label"], "left": limit["left"], "main": True,
@@ -554,7 +570,7 @@ class Backend:
         old = ok and time.time() - result.checked_at > 2 * self.pace("quota")
         return {
             "app": key[0], "name": key[1], "label": self.label(key), "original": self.original(key),
-            "pids": self.running.get(key, []),
+            "pids": self.running.get(key, []), **self.look(key),
             "icon": self.icons.get(key[0], ""),
             "short": self.alias(key) or key[1] or (self.codex_main if key[0] == "codex" else None) or engine.APPS[key[0]].display,
             "running": key in self.running, "loading": result is None, "issue": issue,
@@ -742,6 +758,8 @@ class Backend:
             threading.Thread(target=self.open_opencode, daemon=True).start()
         elif app_key in DISPLAY and kind == "rename":
             self.rename((app_key, name), str(order.get("label") or ""))
+        elif app_key in DISPLAY and kind == "identity":
+            self.set_identity((app_key, name), order)
 
     # --- Messages planifiés --- #
     @staticmethod
@@ -921,6 +939,7 @@ class Backend:
                 backup.snapshot(data, registry, engine.MANAGER_VERSION)
                 backup.apply(data, registry, todo, engine._write_atomic)
                 self.labels = self.load_labels()
+                self.identity = self.load_identity()
                 self.alerts.load()
                 self.close_hidden = self.load_options().get("close_hidden", True) is not False
                 self.restored += 1
@@ -1101,13 +1120,42 @@ class Backend:
         if label and label != self.original(key):
             labels[f"{key[0]}|{key[1] or ''}"] = label
         try:
-            LABELS.parent.mkdir(parents=True, exist_ok=True)
-            engine._write_atomic(LABELS, json.dumps(labels, ensure_ascii=False, indent=2).encode("utf-8"))
+            self.save_labels(labels, self.identity)
         except OSError as error:
             self.say(f"Nom non enregistré : {error}", "error")
             return
         self.labels = labels
         self.say(f"Compte renommé : {self.label(key)}", "ok")
+
+    @staticmethod
+    def save_labels(labels: dict, identity: dict) -> None:
+        """Un seul fichier : les noms, et sous « identity » les descriptions, couleurs et glyphes."""
+        LABELS.parent.mkdir(parents=True, exist_ok=True)
+        document = {**labels, "identity": identity} if identity else labels
+        engine._write_atomic(LABELS, json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8"))
+
+    def set_identity(self, key: Key, order: dict) -> None:
+        """Description, couleur et glyphe d'un compte. Un champ vide l'efface ; le dossier du profil ne bouge pas."""
+        note, glyph = backup.clean_note(order.get("note")), backup.clean_glyph(order.get("glyph"))
+        color = order.get("color") or ""
+        if color and color not in backup.PALETTE:
+            self.say("Couleur inconnue : choisis-en une dans la palette.", "error")
+            return
+        if str(order.get("glyph") or "").strip() and not glyph:
+            self.say(f"Un seul émoji ou une initiale, {backup.GLYPH_MAX} caractères au plus, sans espace.", "error")
+            return
+        entry = {name: value for name, value in (("note", note), ("color", color), ("glyph", glyph)) if value}
+        identity = dict(self.identity)
+        identity.pop(f"{key[0]}|{key[1] or ''}", None)
+        if entry:
+            identity[f"{key[0]}|{key[1] or ''}"] = entry
+        try:
+            self.save_labels(self.labels, identity)
+        except OSError as error:
+            self.say(f"Identité non enregistrée : {error}", "error")
+            return
+        self.identity = identity
+        self.say(f"Identité de {self.label(key)} enregistrée", "ok")
 
     def do_login(self, app_key: str, name: str | None) -> None:
         if name is None:

@@ -143,6 +143,24 @@ namespace MultiClaude
         public static Style Style(string key) { return (Style)Theme[key]; }
         public static FontFamily Font(string key) { return (FontFamily)Theme[key]; }
 
+        // Couleur d'identité d'un compte (hex envoyé par le moteur) ; null si aucune.
+        public static Brush Tint(Dictionary<string, object> account)
+        {
+            var hex = Str(account, "tint");
+            if (hex == "") return null;
+            var brush = (Brush)new BrushConverter().ConvertFromString(hex);
+            brush.Freeze();
+            return brush;
+        }
+
+        // Une petite barre de la couleur du compte, à poser au bord d'une carte.
+        public static Border Stripe(Dictionary<string, object> account, double height, Thickness margin)
+        {
+            var tint = Tint(account);
+            return new Border { Width = 3, Height = height, CornerRadius = new CornerRadius(1.5), Background = tint ?? Brushes.Transparent, Margin = margin,
+                                VerticalAlignment = VerticalAlignment.Center, Visibility = tint == null ? Visibility.Collapsed : Visibility.Visible };
+        }
+
         public static string Accent(string app) { return app == "codex" ? "Codex" : app == "antigravity" ? "Antigravity" : app == "opencode" ? "OpenCode" : app == "terminal" ? "Terminal" : "Claude"; }
 
         // Après le nom du compte : seules les applications à plusieurs comptes précisent laquelle.

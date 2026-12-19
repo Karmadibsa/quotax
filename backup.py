@@ -1,6 +1,6 @@
 """Sauvegarde et restauration des réglages de Quotax, dans un seul fichier JSON versionné.
 
-Sont sauvegardés : les réglages de l'îlot (registre HKCU\\Software\\Quotax), les noms d'affichage des comptes,
+Sont sauvegardés : les réglages de l'îlot (registre HKCU\\Software\\Quotax), les noms d'affichage, descriptions, couleurs et glyphes des comptes,
 les réglages d'alerte (sans les alertes déjà signalées) et data/options.json.
 Ne sont JAMAIS lus ni écrits : connexions, jetons, cookies, sessions, contenu des profils, historique des quotas.
 Seuls les trois fichiers listés dans FILES sont ouverts, et chaque valeur est contrôlée une par une.
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+import unicodedata
 from pathlib import Path
 
 import alerts
@@ -28,7 +29,40 @@ REGISTRY = {
 }
 OPTIONS = {"close_hidden": bool}
 NAMES = {"registry": "réglages de l'îlot", "bar": "présence des comptes dans l'îlot", "labels": "noms des comptes",
-         "alerts": "alertes", "options": "options"}
+         "identity": "descriptions et couleurs des comptes", "alerts": "alertes", "options": "options"}
+
+# Identité d'un compte : description, couleur (palette Okabe-Ito, lisible aussi en daltonisme) et glyphe (initiale ou émoji).
+PALETTE = {"orange": "#E69F00", "sky": "#56B4E9", "green": "#009E73", "yellow": "#F0E442",
+           "blue": "#0072B2", "red": "#D55E00", "pink": "#CC79A7"}
+NOTE_MAX = 80
+GLYPH_MAX = 8  # points de code : un émoji composé (famille, drapeau, teint) en prend plusieurs
+
+
+def clean_note(text) -> str:
+    """Description sur une ligne, espaces ramenés à un, au plus NOTE_MAX caractères. Renvoie \"\" si inutilisable."""
+    if not isinstance(text, str):
+        return ""
+    text = " ".join(text.split())[:NOTE_MAX].strip()
+    return text if text.isprintable() else ""
+
+
+def clean_glyph(text) -> str:
+    """Un émoji ou une initiale : ni espace ni caractère de commande. Renvoie \"\" si inutilisable."""
+    if not isinstance(text, str):
+        return ""
+    text = text.strip()
+    if not text or len(text) > GLYPH_MAX or any(unicodedata.category(c)[0] in "CZ" and c != "\u200d" and c != "\ufe0f" for c in text):
+        return ""
+    return text
+
+
+def identity_ok(value) -> bool:
+    """Vrai pour un dict non vide dont chaque champ est connu et déjà au bon format."""
+    if not isinstance(value, dict) or not value or any(k not in ("note", "color", "glyph") for k in value):
+        return False
+    return (("note" not in value or (value["note"] != "" and value["note"] == clean_note(value["note"])))
+            and ("color" not in value or value["color"] in PALETTE)
+            and ("glyph" not in value or (value["glyph"] != "" and value["glyph"] == clean_glyph(value["glyph"]))))
 
 # Migrations : MIGRATIONS[n] transforme un document de version n en version n + 1.
 MIGRATIONS: dict = {}
@@ -108,6 +142,8 @@ def clean(section: str, raw, notes: list[str] | None = None):
             ok = account_key(name) and value in ("always", "never")
         elif section == "labels":
             ok = account_key(name) and isinstance(value, str) and 0 < len(value.strip()) <= 40 and value.isprintable()
+        elif section == "identity":
+            ok = account_key(name) and identity_ok(value)
         elif section == "alerts":
             ok = name != "quiet_until" and alerts.valid_setting(name, value)
         else:
@@ -124,10 +160,12 @@ def collect(data: Path, registry) -> dict:
     """Les réglages actuels, dans le format du fichier. N'ouvre que FILES et le registre de Quotax."""
     values, bar = registry.read()
     saved = _json(data / "alerts.json")
+    names = _json(data / "labels.json")
     return {
         "registry": clean("registry", values),
         "bar": clean("bar", bar),
         "labels": clean("labels", _json(data / "labels.json")),
+        "identity": clean("identity", names.get("identity") if isinstance(names, dict) else None),
         "alerts": clean("alerts", saved.get("settings") if isinstance(saved, dict) else None),
         "options": clean("options", _json(data / "options.json")),
     }
@@ -194,6 +232,8 @@ def describe(section: str, name: str, value) -> str:
         return f"{_who(name)} : {'toujours' if value == 'always' else 'jamais'} dans l'îlot"
     if section == "labels":
         return f"{_who(name)} sera nommé « {value} »"
+    if section == "identity":
+        return f"{_who(name)} : " + ", ".join(v for v in (value.get("note"), value.get("color"), value.get("glyph")) if v)
     return f"{name} : {value}"
 
 
@@ -257,7 +297,17 @@ def _apply(data: Path, registry, todo, write_file, before: dict) -> None:
     values, bar = pick("registry"), pick("bar")
     if values or bar:
         registry.write(values, bar, [])
-    for section, file in (("labels", "labels.json"), ("options", "options.json")):
+    change = pick("identity")
+    labels = pick("labels")
+    if change or labels:
+        kept = _json(data / "labels.json")
+        kept = kept if isinstance(kept, dict) else {}
+        merged = {**kept, **labels}
+        if change:
+            old = kept.get("identity") if isinstance(kept.get("identity"), dict) else {}
+            merged["identity"] = {**old, **change}
+        write_file(data / "labels.json", json.dumps(merged, ensure_ascii=False, indent=2).encode("utf-8"))
+    for section, file in (("options", "options.json"),):
         change = pick(section)
         if change:
             kept = _json(data / file)

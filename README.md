@@ -56,7 +56,7 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 | Clic sur un compte | Passe à sa fenêtre, l'îlot reste compact |
 | Double-clic sur l'îlot | Grand affichage : délais et comptes fermés, avec un bouton « Ouvrir ». Un autre double-clic le replie |
 | Clic droit sur l'îlot | Menu : actualiser, agrandir, ouvrir un compte fermé, réglages |
-| Clic droit sur un compte | En plus : redémarrer, fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
+| Clic droit sur un compte | En plus : redémarrer, fermer, renommer, lui donner une description, une couleur et un émoji, se reconnecter, choisir quand il apparaît dans l'îlot |
 | Bouton rond à droite, îlot agrandi | Le même menu |
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
