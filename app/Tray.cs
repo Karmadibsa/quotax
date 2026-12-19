@@ -59,7 +59,7 @@ namespace MultiClaude
                 var key = Shell.KeyOf(account);
                 var app = Ui.Str(account, "app");
                 var verb = Ui.Flag(account, "running") ? "Afficher " : Ui.Flag(account, "signed_out") ? "Connecter " : "Ouvrir ";
-                var suffix = app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)";
+                var suffix = Ui.Suffix(app);
                 menu.Items.Add(verb + Ui.Str(account, "label").Replace("&", "&&") + suffix, null, (s, e) => shell.Show(key));
             }
             if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());

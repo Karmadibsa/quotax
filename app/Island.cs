@@ -460,10 +460,13 @@ namespace MultiClaude
             var parts = new List<string>();
             if (busy > 0) parts.Add(busy + " en cours");
             // Codex et Antigravity ne montrent que leur travail en cours : ni attente, ni sessions inactives.
-            if (Ui.Str(account, "app") == "claude")
+            var kind = Ui.Str(account, "app");
+            if (kind == "claude" || kind == "opencode" || kind == "terminal")
             {
                 if (waiting > 0) parts.Add(waiting + " en attente");
                 if (idle > 0) parts.Add(idle + (idle > 1 ? " inactives" : " inactive"));
+                int unknown = Ui.Int(account, "unknown");
+                if (unknown > 0) parts.Add(unknown + " Codex (état inconnu)");
             }
             return string.Join(", ", parts.ToArray());
         }
@@ -944,7 +947,7 @@ namespace MultiClaude
 
             var doing = Settings.Sessions && Tally.Words(account) != "" ? Tally.Words(account) : Ui.Doing(account);
             var stale = Ui.Str(account, "stale");
-            var tip = new StringBuilder(Ui.Str(account, "label") + (app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)"));
+            var tip = new StringBuilder(Ui.Str(account, "label") + Ui.Suffix(app));
             tip.Append(Running ? ", ouvert" : ", fermé");
             if (doing != "") tip.Append(", " + doing);
             foreach (var limit in limits)
@@ -956,6 +959,7 @@ namespace MultiClaude
                 if (pace != "") tip.Append(",\n    " + pace);
             }
             if (limits.Count == 0 && !Ui.Flag(account, "loading")) tip.Append("\n" + Ui.Str(account, "issue"));
+            if (Ui.Str(account, "detail") != "") tip.Append("\n" + Ui.Str(account, "detail"));
             if (stale != "") tip.Append("\n" + stale);
             description = tip.ToString().Replace("\n", ". ");
             Describe();

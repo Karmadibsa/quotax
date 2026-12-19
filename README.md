@@ -29,6 +29,8 @@
 - **Au survol :** la carte du compte s'agrandit et l'îlot descend sous elle seulement, avec le détail de chaque quota.
 - **Bordure d'alerte :** une alerte manquée (quota bas, session qui attend…) entoure la carte du compte de sa couleur jusqu'à ce que tu l'ouvres. Une croix l'efface ; elle disparaît aussi seule quand elle n'est plus vraie.
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
+- **OpenCode :** ses sessions (au travail ou inactives) sont lues en lecture seule dans `~/.local/share/opencode/opencode.db`, avec les jetons des sessions commencées aujourd'hui. OpenCode n'a pas de quota : Quotax écrit « pas de quota ». Une session « occupée » muette depuis plus de 10 min est considérée comme arrêtée ; si le schéma de la base change, l'activité est signalée illisible plutôt que devinée.
+- **Terminal :** les sessions Claude Code lancées hors d'une fenêtre Claude (terminal, éditeur) et les Codex CLI sont comptées dans une carte « Terminal ». Le compte et le projet ne sont pas attribués ; l'état des Codex CLI reste « inconnu ». Aucun contenu n'est lu.
 - **Redémarrer :** « Redémarrer » (clic droit sur un compte ouvert, ou Réglages > Comptes) ferme ce seul compte, attend la fin de ses processus, puis le rouvre avec le même profil, Antigravity compris. Si une session travaille ou attend une réponse, Quotax demande d'abord. Si le compte ne se ferme pas, rien n'est rouvert.
 - **Après une mise à jour :** quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Quotax le voit (dossier d'installation changé) et propose de rouvrir uniquement les comptes qui étaient ouverts, sans rien lancer sans ton accord. Une fermeture volontaire ou un plantage ne déclenche rien. Désactivable dans Réglages > Comptes. Limite : seuls les comptes ouverts pendant que Quotax tourne sont retrouvés.
 - **Arrière-plan :** un compte dont tu as fermé la fenêtre mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail. Désactivable dans Réglages > Comptes.
@@ -168,6 +170,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `app/` | L'interface (C#, WPF) : îlot, menus, styles |
 | `backend.py` | Relie l'interface aux applications |
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
+| `opencode.py` | Sessions OpenCode, lues en lecture seule dans sa base SQLite |
 | `alerts.py` | Décide quand prévenir |
 | `history.py` | Historique des quotas et estimation du temps restant |
 | `diagnostic.py` | Diagnostic local et rapport expurgé (noms, e-mails, chemins, jetons) |

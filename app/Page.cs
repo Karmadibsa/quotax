@@ -451,7 +451,7 @@ namespace MultiClaude
                 top.Children.Add(icon);
                 var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 names.Children.Add(Ui.Text(Ui.Str(account, "label"), 14, "Ink", true));
-                names.Children.Add(Ui.Text((app == "codex" ? "Codex, " : app == "antigravity" ? "" : "Claude, ") + (login ? "déconnecté" : running ? "ouvert" : "fermé"), 12, "Muted"));
+                names.Children.Add(Ui.Text((app == "codex" ? "Codex, " : app == "claude" ? "Claude, " : "") + (login ? "déconnecté" : running ? "ouvert" : "fermé"), 12, "Muted"));
                 top.Children.Add(names);
                 body.Children.Add(top);
 
@@ -549,7 +549,7 @@ namespace MultiClaude
                 var mine = samples.Where(s => Ui.Str(s, "k") == key).ToList();
                 if (mine.Count == 0) continue;
                 var app = Ui.Str(account, "app");
-                var title = Ui.Text(Ui.Str(account, "label") + (app == "codex" ? " (Codex)" : app == "antigravity" ? "" : " (Claude)"), 14, "Ink", true);
+                var title = Ui.Text(Ui.Str(account, "label") + Ui.Suffix(app), 14, "Ink", true);
                 title.Margin = new Thickness(0, plots.Children.Count == 0 ? 14 : 26, 0, 0);
                 plots.Children.Add(title);
                 foreach (var family in mine.GroupBy(s => Ui.Str(s, "g")))
@@ -823,7 +823,7 @@ namespace MultiClaude
             using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
                 lines.Add("Windows, version " + (key == null ? "inconnue" : key.GetValue("CurrentBuildNumber") + "." + key.GetValue("UBR")) + ", écran à " + Math.Round(Depth.Pixels * 100) + " %");
             lines.Add("Style " + Look.Now.Label.ToLower() + (Look.Now.Tint == null ? "" : ", effet " + (Settings.Glass + 1) + " sur 4") + ", animations " + Motion.Levels[Math.Max(0, Math.Min(3, Settings.Motion))].ToLower());
-            var apps = shell.Accounts().GroupBy(a => Ui.Str(a, "app")).Select(g => g.Count() + " " + (g.Key == "codex" ? "Codex" : g.Key == "antigravity" ? "Antigravity" : "Claude")).ToArray();
+            var apps = shell.Accounts().GroupBy(a => Ui.Str(a, "app")).Select(g => g.Count() + " " + (Ui.Accent(g.Key))).ToArray();
             lines.Add("Comptes : " + (apps.Length == 0 ? "aucun" : string.Join(", ", apps)));
             var error = LastError(shell);
             if (error != "") lines.Add("Dernière erreur : " + error);

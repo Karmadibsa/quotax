@@ -136,8 +136,11 @@ def _inside(path: Path, folder: Path) -> bool:
 
 
 # --- Claude ----------------------------------------------------------------- #
-def claude_sessions(profiles: Path, running: dict[int, tuple[int, str]]) -> dict[str | None, dict[str, int]]:
-    """Par compte (None = principal) : nombre de sessions busy, waiting, idle."""
+def claude_sessions(profiles: Path, running: dict[int, tuple[int, str]],
+                    terminal: dict[str, int] | None = None) -> dict[str | None, dict[str, int]]:
+    """Par compte (None = principal) : nombre de sessions busy, waiting, idle.
+    Les sessions lancées hors d'une fenêtre Claude (terminal, extension d'éditeur) ne sont dans aucun compte :
+    si `terminal` est donné, elles y sont comptées à part, donc jamais deux fois."""
     counts: dict[str | None, dict[str, int]] = {}
     try:
         files = list((Path.home() / ".claude" / "sessions").glob("*.json"))
@@ -160,9 +163,19 @@ def claude_sessions(profiles: Path, running: dict[int, tuple[int, str]]) -> dict
         elif "claude-data" in str(path).casefold():
             account = None
         else:
+            if terminal is not None:
+                terminal[status] = terminal.get(status, 0) + 1
             continue  # Claude Code lancé dans un terminal : il n'appartient à aucune fenêtre
         counts.setdefault(account, {"busy": 0, "waiting": 0, "idle": 0})[status] += 1
     return counts
+
+
+def codex_terminal(running: dict[int, tuple[int, str]]) -> int:
+    """Combien de Codex CLI tournent dans un terminal (codex.exe, distinct de l'application ChatGPT).
+    Le lanceur et son programme enfant portent le même nom : seul celui sans parent codex.exe compte.
+    L'état et le compte de ces sessions ne sont pas lisibles de façon fiable : ils restent inconnus."""
+    return sum(1 for _, (parent, name) in running.items()
+               if name == "codex.exe" and running.get(parent, (0, ""))[1] != "codex.exe")
 
 
 # --- Codex ------------------------------------------------------------------ #
