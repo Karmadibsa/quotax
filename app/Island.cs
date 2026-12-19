@@ -1509,7 +1509,52 @@ namespace MultiClaude
         public void Flag(Dictionary<string, object> alert)
         {
             Chip chip;
-            if (byKey.TryGetValue(Shell.KeyOf(alert), out chip)) chip.Flag(alert);
+            if (byKey.TryGetValue(Shell.KeyOf(alert), out chip)) { chip.Flag(alert); Peek(chip, alert); }
+        }
+
+        // --- Ouverture d'office : un événement important (quota sous 5 %, session qui attend, connexion expirée)
+        // ouvre le détail du compte quelques secondes, avec le même rebond que le survol, puis le referme.
+        // Jamais si le pointeur ou le clavier est sur l'îlot, si un détail est déjà ouvert, pendant un plein
+        // écran ou un masquage ; au plus une fois par compte toutes les quelques minutes. Le focus n'est jamais pris.
+        const int PeekSeconds = 7, PeekPause = 4 * 60;
+        readonly Dictionary<string, DateTime> peeked = new Dictionary<string, DateTime>();
+        DispatcherTimer peeking;
+        Chip peekChip;
+
+        public static bool Important(Dictionary<string, object> alert)
+        {
+            var kind = Ui.Str(alert, "kind");
+            if (kind == "waiting" || kind == "login") return true;
+            if (kind != "low") return false;
+            var text = Ui.Str(alert, "text");
+            text = text.Substring(text.LastIndexOf(" : ") + 1);
+            var digits = new string(text.SkipWhile(ch => !char.IsDigit(ch)).TakeWhile(char.IsDigit).ToArray());
+            int left;
+            return int.TryParse(digits, out left) && left < 5;
+        }
+
+        void Peek(Chip chip, Dictionary<string, object> alert)
+        {
+            if (!Settings.AutoExpand || !Important(alert) || fullscreen || away || locked || dragging || held) return;
+            if (detailed != null || hovered != null || IsMouseOver || IsKeyboardFocusWithin || chip.Leaving) return;
+            DateTime last;
+            if (peeked.TryGetValue(chip.Key, out last) && (DateTime.Now - last).TotalSeconds < PeekPause) return;
+            peeked[chip.Key] = DateTime.Now;
+            peekChip = chip;
+            Open(chip);
+            if (peeking == null) peeking = new DispatcherTimer(TimeSpan.FromSeconds(PeekSeconds), DispatcherPriority.Normal, (s, e) => EndPeek(), Dispatcher);
+            peeking.Stop();
+            peeking.Start();
+        }
+
+        void EndPeek()
+        {
+            peeking.Stop();
+            var chip = peekChip;
+            peekChip = null;
+            // Le pointeur est arrivé entre-temps : c'est devenu un survol ordinaire, il se referme à son départ.
+            if (chip == null || detailed != chip || IsMouseOver || hovered != null || chip.IsKeyboardFocusWithin) return;
+            Open(null);
         }
 
         // Une alerte effacée depuis la notification disparaît aussi de sa carte.

@@ -578,6 +578,7 @@ namespace MultiClaude
 
         public static bool Tones { get { return Read("Tones", 1) != 0; } set { Write("Tones", value ? 1 : 0); } }  // couleur d'état des comptes
         public static bool Sessions { get { return Read("Sessions", 1) != 0; } set { Write("Sessions", value ? 1 : 0); } }
+        public static bool AutoExpand { get { return Read("AutoExpand", 1) != 0; } set { Write("AutoExpand", value ? 1 : 0); } }  // le détail s'ouvre seul sur un événement important
         public static bool HideFullscreen { get { return Read("HideFullscreen", 1) != 0; } set { Write("HideFullscreen", value ? 1 : 0); } }
 
         // L'écran qui porte l'îlot : « main » (principal), « mouse » (celui du pointeur) ou « window » (celui de la fenêtre active).

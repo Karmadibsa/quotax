@@ -239,6 +239,8 @@ namespace MultiClaude
             body.Children.Add(Switch("Réserver sa place en haut de l'écran", "Les fenêtres agrandies s'arrêtent sous l'îlot.", shell.Bar.Reserved, on => shell.Bar.Place(on)));
             body.Children.Add(Switch("Masquer l'îlot en plein écran", "Jeu, vidéo ou diaporama qui couvre l'écran de l'îlot. Une fenêtre seulement agrandie ne le masque pas. Les alertes attendent le retour de l'îlot.",
                 Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
+            body.Children.Add(Switch("Ouvrir le détail d'un compte sur un événement important", "Quota sous 5 %, session qui attend ou connexion expirée : la carte s'ouvre quelques secondes, sans prendre le focus. Jamais pendant un survol ou un plein écran, au plus une fois par compte toutes les 4 minutes.",
+                Settings.AutoExpand, on => Settings.AutoExpand = on));
             body.Children.Add(Switch("Lancer au démarrage de Windows", null, Settings.AtStartup, on => Settings.AtStartup = on));
 
             HideList(body);
