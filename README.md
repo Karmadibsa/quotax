@@ -85,6 +85,8 @@ Un message sous l'îlot te prévient quand :
 - un travail d'au moins 30 secondes est terminé ;
 - la connexion d'un compte a expiré.
 
+Sur un événement important (quota sous 5 %, session qui attend, connexion expirée), le détail du compte s'ouvre aussi tout seul 7 secondes puis se referme : jamais pendant un survol ou un plein écran, sans prendre le focus, au plus une fois par compte toutes les 4 minutes, sans rebond si les animations sont réduites. Se coupe dans **Réglages**, **Îlot**.
+
 Un clic sur le message passe au compte ; sa croix efface l'alerte. Chaque alerte se coupe dans **Réglages**, **Alertes**, qui propose aussi les notifications Windows, une heure de silence et le silence la nuit. Pour un seul compte : clic droit dessus, **Alertes de ce compte**. En plein écran, les alertes attendent que tu en sortes ; pendant un silence, elles sont perdues.
 
 Les quotas sont relevés toutes les 5 minutes : une alerte peut donc arriver avec ce retard. **Hors connexion**, Quotax garde les derniers quotas lus, en indique l'âge (« Relevé à 14:02 (il y a 12 min), hors connexion ») et relit tout dans les 30 s qui suivent le retour du réseau ; les alertes ignorent les relevés trop anciens. Limite : l'état « hors connexion » n'est écrit que sur les comptes dont le relevé est ancien ou absent, il n'y a pas encore de pastille dédiée dans l'îlot. Codex n'indique pas quand il attend une réponse, et Antigravity ne donne que ses quotas.
