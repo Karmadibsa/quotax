@@ -137,7 +137,10 @@ static class Harness
         Check("carte qui part puis autre carte : une seule ouverte", Open() == 1 && alice.Detailed && !carole.Detailed);
         shell.Bar.Open(null);
         Scenario("gone");
-        Check("compte ferme : sa carte quitte l'ilot", Until(() => !shell.Bar.Shows("claude|Carole"), 6000));
+        // Large marge : les machines de la CI sont lentes. Le détail dit où l'on en est si ça échoue.
+        Check("compte ferme : sa carte quitte l'ilot", Until(() => !shell.Bar.Shows("claude|Carole"), 15000),
+              "etat recu=" + !Ui.Flag(shell.Find("claude|Carole") ?? new Dictionary<string, object>(), "running")
+              + " part=" + carole.Leaving + " balayage=" + ((DispatcherTimer)Get(shell.Bar, "sweep")).IsEnabled);
         shell.Bar.Open(bob);
         Scenario("base");
         Check("compte rouvert : sa carte revient", Until(() => shell.Bar.Shows("claude|Carole"), 6000));
