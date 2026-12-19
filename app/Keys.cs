@@ -36,6 +36,7 @@ namespace MultiClaude
             All.Add(new Shortcut { Id = "expand", Label = "Agrandir ou réduire l'îlot", Default = "Ctrl+Alt+X", Run = () => shell.Bar.Expand() });
             All.Add(new Shortcut { Id = "refresh", Label = "Actualiser les quotas", Default = "Ctrl+Alt+R", Run = () => shell.Engine.Send("do", "refresh") });
             All.Add(new Shortcut { Id = "settings", Label = "Ouvrir les réglages", Default = "Ctrl+Alt+P", Run = () => shell.Configure("Îlot") });
+            All.Add(new Shortcut { Id = "focus", Label = "Aller sur l'îlot au clavier", Default = "Ctrl+Alt+J", Run = () => shell.Bar.FocusFirst() });
             // Une fenêtre invisible rien que pour recevoir WM_HOTKEY.
             sink = new HwndSource(new HwndSourceParameters("MultiClaudeKeys") { ParentWindow = new IntPtr(-3), Width = 0, Height = 0 });
             sink.AddHook(Hook);

@@ -1312,6 +1312,14 @@ namespace MultiClaude
             sweep = new DispatcherTimer(TimeSpan.FromMilliseconds(Motion.Base), DispatcherPriority.Normal, (s, e) => { sweep.Stop(); swept = true; shell.Redraw(); swept = false; }, Dispatcher);
             sweep.Stop();
             IsKeyboardFocusWithinChanged += (s, e) => { if (!IsKeyboardFocusWithin && !IsMouseOver) clicked = false; Unfold(); };
+            // Échap : referme le détail ouvert, sinon rend le focus à l'application précédente.
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != System.Windows.Input.Key.Escape || e.Handled) return;
+                e.Handled = true;
+                if (detailed != null) { var back = detailed; Open(null); back.Focus(); }
+                else { Keyboard.ClearFocus(); Unfold(); }
+            };
             KeyboardNavigation.SetDirectionalNavigation(chips, KeyboardNavigationMode.Cycle);  // flèches entre les comptes
             KeyboardNavigation.SetTabNavigation(chips, KeyboardNavigationMode.Once);
 
@@ -1574,6 +1582,16 @@ namespace MultiClaude
             Pinned = clicked = false;
             Refold();
             shell.Redraw();
+        }
+
+        // Raccourci « atteindre l'îlot » : le montre s'il était masqué et met le focus clavier sur le premier compte.
+        public void FocusFirst()
+        {
+            if (away) Toggle();
+            Activate();
+            var first = chips.Children.OfType<Chip>().FirstOrDefault(c => !c.Leaving);
+            if (first == null) { Summon(); return; }
+            Keyboard.Focus(first);
         }
 
         // Le menu général, sans passer par la souris.

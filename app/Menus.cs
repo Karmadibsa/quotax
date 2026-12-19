@@ -386,6 +386,8 @@ namespace MultiClaude
             words.TextWrapping = TextWrapping.Wrap;
             AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
             Body = words;
+            AutomationProperties.SetName(this, text);
+            Loaded += (s, e) => { var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(words); if (peer != null) peer.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged); };
             timer.Interval = TimeSpan.FromSeconds(level == "wait" ? 180 : level == "error" ? 9 : 3.5);  // « wait » : jusqu'au message suivant
             timer.Tick += (s, e) => { timer.Stop(); Vanish(); };
             Loaded += (s, e) => timer.Start();
