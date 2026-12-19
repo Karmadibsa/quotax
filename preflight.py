@@ -30,6 +30,21 @@ def check_profile(name: str, folder: Path) -> None:
                            "Vérifie ses droits ou ferme ce qui l'utilise.") from error
 
 
+def check_unlocked(name: str, folder: Path) -> None:
+    """Chromium/Electron garde `lockfile` ouvert tant que le profil sert : l'ouvrir en écriture échoue alors."""
+    lock = folder / "lockfile"
+    if not lock.exists():
+        return
+    try:
+        with open(lock, "ab"):
+            pass
+    except PermissionError as error:
+        raise RuntimeError(f"Le compte {name} est déjà utilisé par une autre fenêtre ou un autre processus. "
+                           "Ferme-le d'abord : l'ouvrir deux fois abîmerait son profil.") from error
+    except OSError:
+        return  # illisible pour une autre raison : ne pas bloquer à tort
+
+
 def check_disk(folder: Path, need: int = MIN_FREE_BYTES) -> None:
     probe = folder
     while not probe.exists() and probe.parent != probe:
@@ -48,5 +63,6 @@ def check_launch(display: str, name: str, exe: Path | None, folder: Path) -> Pat
     check_disk(folder)
     folder.mkdir(parents=True, exist_ok=True)
     check_profile(name, folder)
+    check_unlocked(name, folder)
     return exe
 
