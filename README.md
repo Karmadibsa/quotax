@@ -184,7 +184,7 @@ python -m unittest discover
 
 Le ZIP embarque le Python « embeddable » officiel, téléchargé depuis python.org, gardé dans `build/` et vérifié par son empreinte SHA-256. Avec `--sans-python`, le ZIP ne le contient pas.
 
-Ces tests couvrent le gestionnaire, les mises à jour, le contenu du ZIP et la recherche de Python, pas l'îlot. La publication d'une version et le retour arrière sont décrits dans [CONTRIBUTING.md](CONTRIBUTING.md).
+Ces tests couvrent le gestionnaire, les mises à jour, le contenu du ZIP et la recherche de Python. Sous Windows, `tests/test_island_ui.py` compile l'îlot avec `csc.exe` et le pilote contre un faux moteur (`tests/fake_backend.py`, comptes fictifs, clé de registre à part, aucune capture) : une vingtaine de secondes, ignoré sans `csc.exe`. La publication d'une version et le retour arrière sont décrits dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

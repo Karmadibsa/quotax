@@ -498,7 +498,8 @@ namespace MultiClaude
 
     static class Settings
     {
-        const string Key = @"Software\Quotax";
+        // Les tests automatiques pointent vers une clé de registre à part (QUOTAX_REGKEY) : jamais les vrais réglages.
+        static readonly string Key = Environment.GetEnvironmentVariable("QUOTAX_REGKEY") ?? @"Software\Quotax";
         const string OldKey = @"Software\MultiClaude";  // avant le changement de nom
         const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
