@@ -37,6 +37,7 @@ import base64
 import ctypes
 import hashlib
 import json
+import os
 import sqlite3
 import time
 import urllib.error
@@ -90,7 +91,7 @@ _crypt32.CryptUnprotectData.argtypes = [
     POINTER(_DataBlob), c_void_p, POINTER(_DataBlob), c_void_p, c_void_p, _ULONG, POINTER(_DataBlob)]
 _crypt32.CryptUnprotectData.restype = wintypes.BOOL
 _crypt32.CryptProtectData.argtypes = [
-    POINTER(_DataBlob), wintypes.LPCWSTR, c_void_p, c_void_p, c_void_p, _ULONG, POINTER(_DataBlob)]
+    POINTER(_DataBlob), wintypes.LPCWSTR, POINTER(_DataBlob), c_void_p, c_void_p, _ULONG, POINTER(_DataBlob)]
 _crypt32.CryptProtectData.restype = wintypes.BOOL
 _kernel32.LocalFree.argtypes = [c_void_p]
 
@@ -116,10 +117,26 @@ def _check(status: int) -> None:
         raise OSError(f"CNG call failed: 0x{status & 0xFFFFFFFF:08X}")
 
 
-def _dpapi_unprotect(blob: bytes) -> bytes:
+# Scope: the current Windows user (flag 0, never CRYPTPROTECT_LOCAL_MACHINE), no prompt.
+# The cache adds this entropy so another program cannot unprotect it by accident; it is not
+# a secret, and any process of the same user can still read the cache (see SECURITY.md).
+_UI_FORBIDDEN = 0x1
+_CACHE_ENTROPY = b"Quotax usage cache v2"
+
+
+def _entropy_blob(entropy: bytes | None):
+    if not entropy:
+        return None, None
+    buf = create_string_buffer(entropy, len(entropy))
+    return _DataBlob(len(entropy), cast(buf, POINTER(c_ubyte))), buf
+
+
+def _dpapi_unprotect(blob: bytes, entropy: bytes | None = None) -> bytes:
     src = _DataBlob(len(blob), cast(c_char_p(blob), POINTER(c_ubyte)))
     out = _DataBlob()
-    if not _crypt32.CryptUnprotectData(byref(src), None, None, None, None, 0, byref(out)):
+    extra, keep = _entropy_blob(entropy)
+    if not _crypt32.CryptUnprotectData(byref(src), None, byref(extra) if extra else None, None, None,
+                                       _UI_FORBIDDEN, byref(out)):
         raise OSError("DPAPI CryptUnprotectData failed")
     try:
         return ctypes.string_at(out.pbData, out.cbData)
@@ -127,10 +144,12 @@ def _dpapi_unprotect(blob: bytes) -> bytes:
         _kernel32.LocalFree(out.pbData)
 
 
-def _dpapi_protect(data: bytes) -> bytes:
+def _dpapi_protect(data: bytes, entropy: bytes | None = None) -> bytes:
     src = _DataBlob(len(data), cast(c_char_p(data), POINTER(c_ubyte)))
     out = _DataBlob()
-    if not _crypt32.CryptProtectData(byref(src), None, None, None, None, 0, byref(out)):
+    extra, keep = _entropy_blob(entropy)
+    if not _crypt32.CryptProtectData(byref(src), None, byref(extra) if extra else None, None, None,
+                                     _UI_FORBIDDEN, byref(out)):
         raise OSError("DPAPI CryptProtectData failed")
     try:
         return ctypes.string_at(out.pbData, out.cbData)
@@ -256,16 +275,30 @@ def _load_cache() -> dict:
 
 
 def _write_cache(cache: dict) -> None:
-    engine._write_atomic(_CACHE_FILE, json.dumps(cache, indent=2).encode("utf-8"))
+    engine._write_atomic(_CACHE_FILE, json.dumps(cache, indent=2).encode("utf-8"), private=True)
 
 
 def _load_cache_for_update() -> dict:
     """Like _load_cache, but an unreadable file raises: rewriting it would drop the other entries."""
     try:
         cache = json.loads(_CACHE_FILE.read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
+    except FileNotFoundError:
         return {}
-    return cache if isinstance(cache, dict) else {}
+    except ValueError:
+        _quarantine_cache()  # corrupt (cut write, manual edit): keep the bytes aside and start clean
+        return {}
+    if not isinstance(cache, dict):
+        _quarantine_cache()
+        return {}
+    return cache
+
+
+def _quarantine_cache() -> None:
+    """Move an unreadable cache next to itself, so one bad file never blocks sign-in tracking."""
+    try:
+        os.replace(_CACHE_FILE, _CACHE_FILE.with_suffix(".corrupt"))
+    except OSError:
+        pass
 
 
 def _cookie_file_id(profile: str) -> list[int] | None:
@@ -304,8 +337,11 @@ def _same_login(entry: object, login: dict | None) -> bool:
 
 def _entry_session(entry: object) -> str | None:
     try:
-        return _dpapi_unprotect(base64.b64decode(entry["session"])).decode("utf-8")
-    except (OSError, ValueError, KeyError, TypeError):
+        blob = base64.b64decode(entry["session"])
+        if entry.get("v") == 2:
+            return _dpapi_unprotect(blob, _CACHE_ENTROPY).decode("utf-8")
+        return _dpapi_unprotect(blob).decode("utf-8")  # entries written before the entropy
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -323,10 +359,10 @@ def _prune(cache: dict) -> dict:
 
 def _cache_put_session(name: str, session_key: str, login: dict) -> None:
     try:
-        blob = base64.b64encode(_dpapi_protect(session_key.encode("utf-8"))).decode("ascii")
+        blob = base64.b64encode(_dpapi_protect(session_key.encode("utf-8"), _CACHE_ENTROPY)).decode("ascii")
         with engine.file_lock(_CACHE_FILE.with_suffix(".lock")):
             cache = _prune(_load_cache_for_update())
-            cache[name] = {"session": blob, **login}
+            cache[name] = {"session": blob, "v": 2, **login}
             _write_cache(cache)
     except OSError:
         pass
