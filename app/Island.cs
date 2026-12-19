@@ -1916,6 +1916,7 @@ namespace MultiClaude
         {
             int state;
             bool presenting = Native.SHQueryUserNotificationState(out state) == 0 && state == 4;  // mode présentation de Windows
+            shell.Presenting(presenting);
             bool covered = FullScreen.Watch(ref covering, Self, here.Handle);
             bool on = ((covered || presenting) && Settings.HideFullscreen) || Listed();
             if (on == fullscreen) return;

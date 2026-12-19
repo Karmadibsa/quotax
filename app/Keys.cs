@@ -38,6 +38,7 @@ namespace MultiClaude
             All.Add(new Shortcut { Id = "settings", Label = "Ouvrir les réglages", Default = "Ctrl+Alt+P", Run = () => shell.Configure("Îlot") });
             All.Add(new Shortcut { Id = "next", Label = "Passer à la fenêtre de compte suivante", Default = "Ctrl+Alt+N", Run = () => shell.NextWindow() });
             All.Add(new Shortcut { Id = "focus", Label = "Aller sur l'îlot au clavier", Default = "Ctrl+Alt+J", Run = () => shell.Bar.FocusFirst() });
+            All.Add(new Shortcut { Id = "discreet", Label = "Activer ou couper le mode discret", Default = "Ctrl+Alt+D", Run = () => shell.ToggleDiscreet() });
             // Une fenêtre invisible rien que pour recevoir WM_HOTKEY.
             sink = new HwndSource(new HwndSourceParameters("MultiClaudeKeys") { ParentWindow = new IntPtr(-3), Width = 0, Height = 0 });
             sink.AddHook(Hook);

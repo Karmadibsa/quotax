@@ -605,6 +605,9 @@ namespace MultiClaude
         public static bool Tones { get { return Read("Tones", 1) != 0; } set { Write("Tones", value ? 1 : 0); } }  // couleur d'état des comptes
         public static bool Sessions { get { return Read("Sessions", 1) != 0; } set { Write("Sessions", value ? 1 : 0); } }
         public static bool AutoExpand { get { return Read("AutoExpand", 1) != 0; } set { Write("AutoExpand", value ? 1 : 0); } }  // le détail s'ouvre seul sur un événement important
+        // Mode discret : noms de comptes remplacés par « Compte 1 », « Compte 2 »… (les quotas et les icônes restent).
+        public static bool Discreet { get { return Read("Discreet", 0) != 0; } set { Write("Discreet", value ? 1 : 0); } }
+        public static bool DiscreetAuto { get { return Read("DiscreetAuto", 0) != 0; } set { Write("DiscreetAuto", value ? 1 : 0); } }  // aussi en mode présentation de Windows
         public static bool HideFullscreen { get { return Read("HideFullscreen", 1) != 0; } set { Write("HideFullscreen", value ? 1 : 0); } }
 
         // L'écran qui porte l'îlot : « main » (principal), « mouse » (celui du pointeur) ou « window » (celui de la fenêtre active).
@@ -707,6 +710,65 @@ namespace MultiClaude
         }
     }
 
+    // ------------------------------------------------------------------ Mode discret
+    // Remplace les noms de comptes par des noms neutres dans une copie de l'état : le moteur et le registre gardent les vrais.
+    static class Shield
+    {
+        static readonly string[] generic = { "", "Claude", "Codex", "Antigravity", "Principal" };
+
+        public static Dictionary<string, object> Mask(Dictionary<string, object> state, bool on)
+        {
+            if (!on || state == null) return state;
+            var swaps = new List<KeyValuePair<string, string>>();
+            var copy = new Dictionary<string, object>(state);
+            var apps = new List<object>();
+            int number = 0;
+            foreach (var app in Ui.List(state, "apps"))
+            {
+                var appCopy = new Dictionary<string, object>(app);
+                var accounts = new List<object>();
+                foreach (var account in Ui.List(app, "accounts"))
+                {
+                    var one = new Dictionary<string, object>(account);
+                    if (Ui.Str(account, "app") != "antigravity")
+                    {
+                        var neutral = "Compte " + (++number);
+                        foreach (var field in new[] { "label", "short", "original", "name" })
+                        {
+                            var real = Ui.Str(account, field);
+                            if (Array.IndexOf(generic, real) < 0 && !swaps.Any(s => s.Key == real)) swaps.Add(new KeyValuePair<string, string>(real, neutral));
+                        }
+                        one["label"] = one["short"] = one["original"] = neutral;
+                    }
+                    accounts.Add(one);
+                }
+                appCopy["accounts"] = accounts;
+                apps.Add(appCopy);
+            }
+            copy["apps"] = apps;
+            swaps = swaps.OrderByDescending(s => s.Key.Length).ToList();
+            if (state.ContainsKey("status") && Ui.Map(state["status"]) != null) copy["status"] = Say(Ui.Map(state["status"]), swaps);
+            if (state.ContainsKey("question") && Ui.Map(state["question"]) != null) copy["question"] = Say(Ui.Map(state["question"]), swaps);
+            var alerts = Ui.Map(state.ContainsKey("alerts") ? state["alerts"] : null);
+            if (alerts != null)
+            {
+                var alertsCopy = new Dictionary<string, object>(alerts);
+                alertsCopy["events"] = Ui.List(alerts, "events").Select(e => (object)Say(e, swaps)).ToList();
+                copy["alerts"] = alertsCopy;
+            }
+            return copy;
+        }
+
+        static Dictionary<string, object> Say(Dictionary<string, object> line, List<KeyValuePair<string, string>> swaps)
+        {
+            var one = new Dictionary<string, object>(line);
+            var text = Ui.Str(line, "text");
+            foreach (var swap in swaps) text = text.Replace(swap.Key, swap.Value);
+            one["text"] = text;
+            return one;
+        }
+    }
+
     // ------------------------------------------------------------------ Application
     class Shell
     {
@@ -721,7 +783,11 @@ namespace MultiClaude
         Notice notice;
         int rung, restoredSeen = -1;
         readonly List<Dictionary<string, object>> held = new List<Dictionary<string, object>>();
-        Dictionary<string, object> last;
+        Dictionary<string, object> last, raw;
+        bool presenting;
+
+        // Discret : demandé par l'utilisateur, ou automatiquement pendant le mode présentation de Windows.
+        public bool Discreet { get { return Settings.Discreet || (Settings.DiscreetAuto && presenting); } }
 
         public static string KeyOf(Dictionary<string, object> account)
         {
@@ -803,7 +869,8 @@ namespace MultiClaude
             int restored = Ui.Int(state, "restored");
             bool imported = restoredSeen >= 0 && restored != restoredSeen;  // réglages restaurés : relire le registre
             restoredSeen = restored;
-            last = state;
+            raw = state;
+            last = state = Shield.Mask(state, Discreet);
             stamp = DateTime.Now;
             if (Ui.Flag(state, "saving") != Saver.On) Engine.Send("do", "saver", "value", Saver.On);  // aussi après un redémarrage du moteur
             if (imported) { Settings.Reload(); Restyle(Settings.Style); }
@@ -904,6 +971,32 @@ namespace MultiClaude
         }
 
         public void Redraw() { if (last != null) Bar.Apply(last); }
+
+        // Le mode discret change : tout est redessiné à partir du dernier état reçu, rien n'est perdu.
+        public void Rediscreet()
+        {
+            if (raw == null) return;
+            last = Shield.Mask(raw, Discreet);
+            Bar.Apply(last);
+            Tray.Update();
+            if (page != null) page.Refresh();
+        }
+
+        public void ToggleDiscreet()
+        {
+            Settings.Discreet = !Settings.Discreet;
+            Rediscreet();
+            Say(Settings.Discreet ? "Mode discret activé : les noms des comptes sont masqués." : "Mode discret désactivé.", "info");
+        }
+
+        // Appelé toutes les 250 ms avec l'état du mode présentation de Windows.
+        public void Presenting(bool on)
+        {
+            if (on == presenting) return;
+            bool before = Discreet;
+            presenting = on;
+            if (Discreet != before) Rediscreet();
+        }
 
         // Le mode économie vient de changer : verre et animations suivent, le moteur espace ses relevés.
         public void Economise()

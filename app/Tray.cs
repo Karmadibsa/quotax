@@ -64,6 +64,7 @@ namespace MultiClaude
             }
             if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(!shell.Bar.Hidden ? "Masquer l'îlot" : "Montrer l'îlot", null, (s, e) => shell.Bar.Toggle());
+            menu.Items.Add(new ToolStripMenuItem("Mode discret", null, (s, e) => shell.ToggleDiscreet()) { Checked = Settings.Discreet });
             menu.Items.Add("Actualiser", null, (s, e) => shell.Engine.Send("do", "refresh"));
             menu.Items.Add("Réglages…", null, (s, e) => shell.Configure("Apparence"));
             menu.Items.Add(new ToolStripSeparator());

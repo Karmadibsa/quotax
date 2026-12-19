@@ -148,6 +148,7 @@ namespace MultiClaude
             if (shell.Interrupted) items.Add(Item("Restaurer la connexion interrompue…", () => shell.Engine.Send("do", "menu")));
             if (shell.Alerts != null)
                 items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(shell.Alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));
+            items.Add(Toggle("Mode discret", Settings.Discreet, on => shell.ToggleDiscreet()));
             items.Add(Item("Gérer les comptes…", () => shell.Configure("Comptes")));
             items.Add(Item("Réglages…", () => shell.Configure("Apparence")));
             items.Add(Item("Signaler un problème…", () => shell.Configure("Aide")));
