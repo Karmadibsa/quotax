@@ -230,6 +230,10 @@ namespace MultiClaude
                 Settings.Tones, on => { Settings.Tones = on; shell.Redraw(); }));
             body.Children.Add(Switch("Afficher le nombre de sessions", null, Settings.Sessions, on => { Settings.Sessions = on; shell.Redraw(); }));
 
+            Head(body, "Mode discret", "Remplace les noms des comptes par « Compte 1 », « Compte 2 »… sur l'îlot, les cartes, les infobulles, les notifications et les réglages. Les quotas et les icônes restent visibles. Ce n'est pas une protection contre les captures d'écran.");
+            body.Children.Add(Switch("Mode discret", "Raccourci : Ctrl+Alt+D, ou le menu de l'îlot.", Settings.Discreet, on => { Settings.Discreet = on; shell.Rediscreet(); }));
+            body.Children.Add(Switch("Aussi pendant le mode présentation de Windows", "S'active seul quand Windows passe en mode présentation.", Settings.DiscreetAuto, on => { Settings.DiscreetAuto = on; shell.Rediscreet(); }));
+
             Head(body, "Écran de l'îlot", "Il reste centré en haut de cet écran, quelle que soit sa définition. S'il est débranché, l'îlot passe sur l'écran principal.");
             var screens = Screens.Modes;
             body.Children.Add(Choice(new[] { "Écran principal", "Écran du pointeur", "Écran de la fenêtre active" }, Array.IndexOf(screens, Screens.Mode),
