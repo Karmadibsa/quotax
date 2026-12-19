@@ -1435,6 +1435,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_failed_deletion_preserves_shortcut_and_reports_failure(self) -> None:
         engine.create_profile("one")
         with (mock.patch.object(engine, "_rmtree", side_effect=PermissionError("locked")),
+              mock.patch("os.replace", side_effect=PermissionError("locked")),
               mock.patch.object(engine, "desktop_dir") as desktop):
             with self.assertRaises(PermissionError):
                 engine.delete_profile("one")
@@ -1609,8 +1610,8 @@ class MaintenanceTests(unittest.TestCase):
         cookies.parent.mkdir()
         cookies.write_bytes(b"old cookies")
         profile = str(self.root)
-        with (mock.patch.object(usage, "_dpapi_protect", side_effect=lambda data: data),
-              mock.patch.object(usage, "_dpapi_unprotect", side_effect=lambda data: data)):
+        with (mock.patch.object(usage, "_dpapi_protect", side_effect=lambda data, *_: data),
+              mock.patch.object(usage, "_dpapi_unprotect", side_effect=lambda data, *_: data)):
             usage._cache_put_session(profile, "old-session", usage._login_id(profile))
             self.assertEqual(usage._cache_get_session(profile), "old-session")
             replacement = cookies.with_name("replacement")

@@ -660,7 +660,22 @@ def list_profiles(profiles_dir: Path | None = None) -> list[Path]:
                   key=lambda p: p.name.lower())
 
 
+MAX_PROFILE_NAME = 80
+_REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: symlink, junction, mount point
+
+
+def is_reparse_point(path: Path) -> bool:
+    """True for a symlink or NTFS junction, without following it."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
 def valid_profile_name(name: str) -> bool:
+    if not isinstance(name, str) or len(name) > MAX_PROFILE_NAME:
+        return False
     reserved = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     reserved.update(f"{prefix}{digit}" for prefix in ("COM", "LPT")
                     for digit in "123456789¹²³")
@@ -675,7 +690,7 @@ def _profile_path(name: str, profiles_dir: Path | None = None) -> Path:
     profiles_dir = profiles_dir or PROFILES_DIR
     profile = profiles_dir / name
     # Comparing the whole path also rejects links and 8.3 names that lead to another profile.
-    if profile.is_symlink() or not _same_path(profile.resolve(), profiles_dir.resolve() / name):
+    if is_reparse_point(profile) or not _same_path(profile.resolve(), profiles_dir.resolve() / name):
         raise ValueError(f"Profile must be a directory inside {profiles_dir}")
     return profile
 
@@ -697,19 +712,78 @@ def _force_rw(func, path, _exc):
 
 
 def _rmtree(path: Path) -> None:
-    # onexc replaces onerror in 3.12+; pass both for portability.
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=_force_rw)
-    else:
-        shutil.rmtree(path, onerror=_force_rw)
+    """Delete a folder tree. A junction or symlink inside is removed itself, never followed."""
+    if is_reparse_point(path):
+        _unlink_reparse(path)
+        return
+    for entry in os.scandir(path):
+        child = Path(entry.path)
+        if is_reparse_point(child):
+            _unlink_reparse(child)
+        elif entry.is_dir(follow_symlinks=False):
+            _rmtree(child)
+        else:
+            try:
+                child.unlink()
+            except PermissionError:
+                os.chmod(child, stat.S_IWRITE)  # Git pack files are read-only
+                child.unlink()
+    try:
+        path.rmdir()
+    except PermissionError:
+        os.chmod(path, stat.S_IWRITE)
+        path.rmdir()
+
+
+def _unlink_reparse(path: Path) -> None:
+    """Remove the link only. rmdir drops a junction or directory symlink, unlink a file symlink."""
+    try:
+        os.rmdir(path)
+    except OSError:
+        os.unlink(path)
+
+
+def trash_dir() -> Path:
+    return RUNTIME_DIR / "deleted-profiles"
+
+
+def purge_trash() -> None:
+    """Finish deleting what an earlier delete could not remove (locked file, crash)."""
+    folder = trash_dir()
+    if not folder.is_dir() or is_reparse_point(folder):
+        return
+    for item in folder.iterdir():
+        try:
+            _rmtree(item)
+        except OSError:
+            pass
+
+
+def _delete_folder_safely(path: Path) -> None:
+    """Move to the recycle folder first, so the profile disappears at once, then empty it."""
+    folder = trash_dir()
+    if is_reparse_point(folder):
+        raise ValueError("The recycle folder must not be a link.")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{path.name}-{os.getpid()}-{time.time_ns()}"
+    try:
+        os.replace(path, target)
+    except OSError:
+        _rmtree(path)  # another volume, or the move was refused: delete in place
+        return
+    try:
+        _rmtree(target)
+    except OSError:
+        pass  # purge_trash retries later; the profile itself is already gone
 
 
 def delete_profile(name: str) -> None:
     profile = _profile_path(name)
-    if profile.exists():
-        _rmtree(profile)
+    if profile.exists() or is_reparse_point(profile):
+        _delete_folder_safely(profile)
+    purge_trash()
     lnk = desktop_dir() / shortcut_filename(name)
-    if lnk.exists():
+    if lnk.exists() and not is_reparse_point(lnk):
         try:
             lnk.unlink()
         except OSError:
@@ -992,7 +1066,21 @@ def codex_main_home() -> Path:
     return Path.home() / ".codex"
 
 
-def _write_atomic(path: Path, data: bytes, *, mtime_ns: int | None = None) -> None:
+def _restrict_to_current_user(path: Path) -> None:
+    """Best effort: drop inherited rights and keep only the current Windows user (and SYSTEM)."""
+    user = os.environ.get("USERNAME")
+    if not user:
+        return
+    domain = os.environ.get("USERDOMAIN")
+    account = f"{domain}\\{user}" if domain else user
+    try:
+        subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:F", "/grant:r", "*S-1-5-18:F"],
+                       capture_output=True, timeout=15, creationflags=NO_WINDOW, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _write_atomic(path: Path, data: bytes, *, mtime_ns: int | None = None, private: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     pending = Path(temporary.name)
@@ -1003,6 +1091,8 @@ def _write_atomic(path: Path, data: bytes, *, mtime_ns: int | None = None) -> No
             os.fsync(temporary.fileno())
         if mtime_ns is not None:
             os.utime(pending, ns=(mtime_ns, mtime_ns))
+        if private:
+            _restrict_to_current_user(pending)
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)

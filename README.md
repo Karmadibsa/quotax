@@ -145,7 +145,7 @@ Le menu en console d'AI Multi-Instance reste disponible avec `python\python.exe 
 Il n'y a ni serveur Quotax, ni statistiques d'utilisation.
 
 - **Claude et Codex :** la session enregistrée sur ton PC sert à demander tes quotas à `claude.ai` et `chatgpt.com`, toutes les 5 minutes.
-- **Copie de connexion :** Claude verrouille ses fichiers quand il est ouvert. Quotax garde donc une copie de la session dans `data/usage_cache.json`, chiffrée par Windows (DPAPI). Elle est illisible pour un autre utilisateur du PC, mais pas pour un programme lancé avec ton propre compte Windows.
+- **Copie de connexion :** Claude verrouille ses fichiers quand il est ouvert. Quotax garde donc une copie de la session dans `data/usage_cache.json`, chiffrée par Windows (DPAPI). Elle est illisible pour un autre utilisateur du PC, mais pas pour un programme lancé avec ton propre compte Windows. Le fichier n'est accessible qu'à ton compte. Détails et limites : [SECURITY.md](SECURITY.md).
 - **Antigravity :** le quota est demandé à l'application elle-même, sur ton PC, avec le jeton local qu'elle dépose dans ton dossier utilisateur.
 - **État « travaille » :** seuls les états des sessions sont relevés, pas le contenu des conversations.
 - **Style verre :** la bande d'écran derrière l'îlot est lue pour être floutée. L'image reste en mémoire.
