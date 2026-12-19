@@ -89,6 +89,8 @@ ERRORS = {
     "network unavailable": "réseau indisponible",
 }
 
+OFFLINE_RETRY_SECONDS = 30  # hors connexion : une sonde légère toutes les 30 s, relevé complet dès que le réseau revient
+
 UPDATE_ERRORS = {
     "The download": "Le téléchargement a échoué ou ne correspond pas à l'original.",
     "Could not reach": "GitHub est injoignable.",
@@ -137,7 +139,19 @@ def window_label(label: str) -> str:
 
 
 def ago(seconds: float) -> str:
-    return "à l'instant" if seconds < 60 else f"il y a {int(seconds // 60)} min"
+    if seconds < 60:
+        return "à l'instant"
+    if seconds < 3600:
+        return f"il y a {int(seconds // 60)} min"
+    if seconds < 86400:
+        return f"il y a {int(seconds // 3600)} h"
+    return f"il y a {int(seconds // 86400)} j"
+
+
+def stale_text(checked_at: float, now: float, offline: bool) -> str:
+    """Âge d'un relevé plus vieux que prévu ; dit aussi quand c'est la faute du réseau."""
+    text = time.strftime("Relevé à %H:%M le %d/%m", time.localtime(checked_at)) + f" ({ago(now - checked_at)})"
+    return text + ", hors connexion" if offline else text
 
 
 class Backend:
@@ -165,6 +179,8 @@ class Backend:
         self.baseline: set[str] = set()  # applications dont l'exécutable installé a déjà été lu une fois
         self.shown: set[int] = set()
         self.fetching = False
+        self.offline = False  # le dernier relevé a échoué partout faute de réseau
+        self.probe = usage.reachable
         self.saving = False  # l'îlot demande le mode économie (batterie, économie d'énergie ou choix de l'utilisateur)
         self.next_fetch = self.next_scan = self.next_check = 0.0
         self.update = {"version": "", "url": "", "auto": False, "step": ""}  # step : checking, installing, ready
@@ -246,14 +262,20 @@ class Backend:
     def fetch(self) -> None:
         if self.fetching:
             return
+        if self.offline and not self.probe():  # toujours rien : ne pas relancer toutes les requêtes
+            self.next_fetch = time.monotonic() + OFFLINE_RETRY_SECONDS
+            return
         self.fetching = True
         self.next_fetch = time.monotonic() + self.pace("quota")
+
+        seen: list = []
 
         def one(app: engine.App) -> None:
             try:
                 root, profile, targets = self.targets(app)
                 names, started = list(targets), time.monotonic()
                 for index, result in usage.fetch_as_ready(list(targets.values()), app.key):
+                    seen.append(result)
                     manager._publish_usage(app, root, profile, {names[index]: result}, started)
             except (OSError, RuntimeError, ValueError):
                 self.say(f"Quotas {app.display} illisibles, nouvel essai dans 5 min.", "error")
@@ -264,7 +286,7 @@ class Backend:
                 thread.start()
             for thread in threads:
                 thread.join()
-            self.messages.put(("fetched",))
+            self.messages.put(("fetched", usage.network_down(seen)))
 
         threading.Thread(target=both, daemon=True).start()
 
@@ -467,6 +489,8 @@ class Backend:
         result = self.result(key)
         ok = result is not None and result.ok
         issue = "" if result is None or ok else ERRORS.get(result.error, result.error or "quota illisible")
+        if result is not None and not ok and result.offline:
+            issue = "hors connexion"  # une seule cause, dite sans alarme
         old = ok and time.time() - result.checked_at > 2 * self.pace("quota")
         return {
             "app": key[0], "name": key[1], "label": self.label(key), "original": self.original(key),
@@ -475,7 +499,7 @@ class Backend:
             "short": self.alias(key) or key[1] or (self.codex_main if key[0] == "codex" else None) or engine.APPS[key[0]].display,
             "running": key in self.running, "loading": result is None, "issue": issue,
             "signed_out": bool(result is not None and result.login_issue),
-            "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(result.checked_at)) if old else "",
+            "stale": stale_text(result.checked_at, time.time(), self.offline) if old else "",
             "limits": [{"label": window_label(name), "left": remaining(used), "reset": countdown(reset),
                         "main": name[:-1].isdigit(),
                         "pace": self.history.pace(alerts.name_of(key), "", window_label(name), time.time()) if name[:-1].isdigit() else None}
@@ -487,7 +511,9 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "restored": self.restored, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        if self.offline:
+            fresh = "Hors connexion"
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "restored": self.restored, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "offline": self.offline, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -574,6 +600,9 @@ class Backend:
                 self.reap(data[1], time.monotonic())
         elif kind == "fetched":
             self.fetching, self.last_fetch = False, time.monotonic()
+            self.offline = bool(data[0]) if data else False
+            if self.offline:
+                self.next_fetch = min(self.next_fetch, self.last_fetch + OFFLINE_RETRY_SECONDS)
         elif kind == "release":
             version, url, auto = data[0] or ("", "", False)
             if not version and self.update["version"]:

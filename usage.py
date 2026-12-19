@@ -437,6 +437,7 @@ class ProfileUsage:
     checked_at: float = field(default=0.0, repr=False, compare=False)
     rate_limited: bool = field(default=False, repr=False, compare=False)
     login_issue: str = ""
+    offline: bool = field(default=False, repr=False, compare=False)  # le réseau est tombé, pas le compte
 
 
 _QUOTA_CACHE_TTL = 7 * 24 * 3600
@@ -546,11 +547,29 @@ def _usage_request_error(error: Exception) -> str:
 def _set_usage_error(result: ProfileUsage, error: Exception) -> None:
     result.error = _usage_request_error(error)
     result.temporary_error = not isinstance(error, urllib.error.HTTPError) or error.code not in (401, 403)
+    result.offline = isinstance(error, (OSError, HTTPException)) and not isinstance(error, urllib.error.HTTPError)
     if isinstance(error, urllib.error.HTTPError):
         if error.code == 401:
             result.login_issue = "Session expired"
         if error.fp is not None:
             error.close()
+
+
+def network_down(results) -> bool:
+    """True si tous les comptes qui ont tenté une requête ont échoué faute de réseau.
+    Un compte déconnecté ou sans session n'a rien demandé : il ne dit rien du réseau."""
+    tried = [r for r in results if r.offline or r.ok]
+    return bool(tried) and all(r.offline for r in tried)
+
+
+def reachable(host: str = "claude.ai", timeout: float = 3.0) -> bool:
+    """Sonde légère (une connexion TCP) pour savoir si le réseau est revenu."""
+    import socket
+    try:
+        socket.create_connection((host, 443), timeout=timeout).close()
+        return True
+    except OSError:
+        return False
 
 
 def _window_label(seconds) -> str:

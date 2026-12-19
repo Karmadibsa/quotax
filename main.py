@@ -18,6 +18,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from ctypes import Structure, byref, windll, wintypes
 from math import ceil, isfinite
 from pathlib import Path
@@ -1550,7 +1551,7 @@ def _publish_usage(app: engine.App, root: Path, main_profile: str | None,
                 previous_result = previous[1] if previous is not None else None
                 if (result.temporary_error and result.quota_key and previous_result is not None
                         and previous_result.ok and previous_result.quota_key == result.quota_key):
-                    result = usage.unexpired_snapshot(previous_result, time.time()) or result
+                    result = replace(kept, offline=result.offline) if (kept := usage.unexpired_snapshot(previous_result, time.time())) is not None else result
                 cached[key] = (started, result)
         _menu_usage = cached
 
