@@ -56,6 +56,7 @@ os.environ[HOME_VAR] = str(DATA_HOME)
 import activity  # noqa: E402
 import alerts  # noqa: E402
 import diagnostic  # noqa: E402
+import discovery  # noqa: E402
 import backup  # noqa: E402
 import history  # noqa: E402
 import relaunch  # noqa: E402
@@ -177,6 +178,8 @@ class Backend:
         self.last_beat = 0.0
         self.diagnostic: dict | None = None  # {"summary": [...], "text": "..."}, rempli à la demande
         self.diagnosing = False
+        self.discovery: list | None = None  # l'assistant de premier lancement, rempli à la demande
+        self.discovering = False
 
     def pace(self, name: str) -> int:
         return pace(self.saving)[name]
@@ -488,7 +491,7 @@ class Backend:
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
         return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "restored": self.restored, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
-                "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()),
+                "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "discovery": self.discovery, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
                          for app in engine.APPS.values()]
@@ -581,6 +584,8 @@ class Backend:
             self.update = {"version": version, "url": url, "auto": auto, "step": ""}
         elif kind == "installed":
             self.update = {**self.update, "step": data[0]}
+        elif kind == "discovered":
+            self.discovery, self.discovering = data[0], False
         elif kind == "diagnosed":
             self.diagnostic, self.diagnosing = data[0], False
         elif kind == "ask":
@@ -619,6 +624,8 @@ class Backend:
             self.say("Historique effacé", "ok")
         elif kind == "diagnostic":
             self.diagnose()
+        elif kind == "discover":
+            self.discover()
         elif kind == "check_update":
             self.check_update()
         elif kind == "update":
@@ -632,6 +639,28 @@ class Backend:
                                      "restart": self.restart_antigravity}[kind], daemon=True).start()
         elif app_key in DISPLAY and kind == "rename":
             self.rename((app_key, name), str(order.get("label") or ""))
+
+    # --- Assistant de premier lancement --- #
+    def discover(self) -> None:
+        """Cherche les applications installées (PowerShell, quelques secondes) sans bloquer la boucle."""
+        if self.discovering:
+            return
+        self.discovering = True
+
+        def work() -> None:
+            try:
+                profiles = {app.key: sorted((p.name for p in engine.list_profiles(DATA_HOME / app.profiles_dirname)),
+                                            key=str.casefold) for app in engine.APPS.values()}
+                profiles["codex"] = [name for name in profiles["codex"] if name != self.codex_main]
+                found = discovery.detect(lambda key: engine.find_app_exe(refresh=True, app=engine.APPS[key]), profiles,
+                                         self.agy.exe if self.agy.installed else None,
+                                         discovery.find_opencode(discovery.home_dir()),
+                                         lambda app, name: self.label((app, name)) if app in engine.APPS else "Compte principal")
+            except Exception:  # la recherche ne doit jamais faire tomber le moteur
+                found = []
+            self.messages.put(("discovered", found))
+
+        threading.Thread(target=work, daemon=True).start()
 
     # --- Diagnostic --- #
     def diagnose(self) -> None:
