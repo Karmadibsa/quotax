@@ -342,6 +342,11 @@ namespace MultiClaude
 
         public Blob(StackPanel chips) { this.chips = chips; IsHitTestVisible = false; Opacity = 0; }
 
+        // Hauteur de la rangée des comptes. La bande qui la porte grandit quand une carte ouvre son détail :
+        // la tache garde la hauteur de la rangée au lieu de descendre avec elle.
+        double row;
+        public double Row { get { return row > 0 ? row : ActualHeight; } set { if (value != row) { row = value; InvalidateVisual(); } } }
+
         static DependencyProperty Make(string name)
         {
             return DependencyProperty.Register(name, typeof(double), typeof(Blob),
@@ -376,8 +381,8 @@ namespace MultiClaude
             if (at < 0 || chips.Children.Count == 0) return;
             double from = Edge((double)GetValue(HeadProperty), false), to = Edge((double)GetValue(TailProperty), true);
             double spread = Math.Abs((double)GetValue(HeadProperty) - (double)GetValue(TailProperty));
-            double tall = ActualHeight - 6 - 8 * Math.Min(1, spread), round = Math.Min(16, tall / 2);  // en s'étirant, elle s'amincit
-            context.DrawRoundedRectangle(Ui.Brush("Spot"), null, new Rect(from, (ActualHeight - tall) / 2, Math.Max(tall, to - from), tall), round, round);
+            double tall = Row - 6 - 8 * Math.Min(1, spread), round = Math.Min(16, tall / 2);  // en s'étirant, elle s'amincit
+            context.DrawRoundedRectangle(Ui.Brush("Spot"), null, new Rect(from, (Row - tall) / 2, Math.Max(tall, to - from), tall), round, round);
         }
     }
 
@@ -1496,6 +1501,7 @@ namespace MultiClaude
         void Restage()
         {
             strip.Height = notch.Deepest;
+            blob.Row = notch.Tall;
             foreach (var chip in chips.Children.OfType<Chip>()) chip.Stage.Height = (chip == detailed ? Math.Max(notch.Tall, notch.TabTall) : notch.Tall) - 6;
         }
         Chip tabbed;
