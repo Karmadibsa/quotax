@@ -173,9 +173,13 @@ def claude_sessions(profiles: Path, running: dict[int, tuple[int, str]],
 def codex_terminal(running: dict[int, tuple[int, str]]) -> int:
     """Combien de Codex CLI tournent dans un terminal (codex.exe, distinct de l'application ChatGPT).
     Le lanceur et son programme enfant portent le même nom : seul celui sans parent codex.exe compte.
+    L'application Codex lance aussi des codex.exe à elle (parent ChatGPT.exe) : ce ne sont pas des terminaux.
     L'état et le compte de ces sessions ne sont pas lisibles de façon fiable : ils restent inconnus."""
     return sum(1 for _, (parent, name) in running.items()
-               if name == "codex.exe" and running.get(parent, (0, ""))[1] != "codex.exe")
+               if name == "codex.exe" and running.get(parent, (0, ""))[1].lower() not in _CODEX_PARENTS)
+
+
+_CODEX_PARENTS = {"codex.exe", "chatgpt.exe"}  # un codex.exe lancé par l'un d'eux n'est pas une session de terminal
 
 
 # --- Codex ------------------------------------------------------------------ #

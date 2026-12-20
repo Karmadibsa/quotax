@@ -40,16 +40,16 @@ class OpenCodeTests(unittest.TestCase):
 
     def test_busy_idle_and_projects(self) -> None:
         path = make(self.folder, [
-            ("a", "p", None, "C:/work/demo-app", 10, 20, 5, ms(30), ms(2), ms(10), ms(60), None),   # occupée
+            ("a", "p", None, "C:/work/demo-app", 10, 20, 5, ms(30), ms(2), ms(10), ms(60), None),   # occupÃ©e
             ("b", "p", None, "C:/work/other", 1, 1, 0, ms(30), ms(600 + 100), ms(900), ms(700), None),  # finie
             ("c", "p", None, "C:/work/old", 0, 0, 0, ms(99999), ms(90000), ms(95000), ms(94000), None),  # trop vieille
-            ("d", "p", None, "C:/work/gone", 0, 0, 0, ms(30), ms(2), ms(10), ms(60), ms(1)),         # archivée
+            ("d", "p", None, "C:/work/gone", 0, 0, 0, ms(30), ms(2), ms(10), ms(60), ms(1)),         # archivÃ©e
             ("e", "p", "a", "C:/work/demo-app", 0, 0, 0, ms(30), ms(2), ms(10), ms(60), None),      # sous-agent
-            ("f", "p", None, "C:/work/stuck", 0, 0, 0, ms(5000), ms(4000), ms(4500), None, None),   # occupée mais muette
+            ("f", "p", None, "C:/work/stuck", 0, 0, 0, ms(5000), ms(4000), ms(4500), None, None),   # occupÃ©e mais muette
         ])
         info = opencode.read(path, NOW)
         self.assertEqual(info["busy"], 1)
-        self.assertEqual(info["idle"], 2)  # b, et f : occup�e mais muette, donc plus au travail
+        self.assertEqual(info["idle"], 2)  # b, et f : occupée mais muette, donc plus au travail
         self.assertEqual(info["projects"], ["demo-app"])
 
     def test_tokens_of_today_only(self) -> None:
@@ -90,6 +90,10 @@ class TerminalTests(unittest.TestCase):
     def test_codex_cli_counts_launchers_once(self) -> None:
         running = {10: (1, "codex.exe"), 11: (10, "codex.exe"), 12: (1, "codex.exe"), 13: (1, "chatgpt.exe")}
         self.assertEqual(activity.codex_terminal(running), 2)
+
+    def test_codex_app_helpers_are_not_terminals(self) -> None:
+        running = {20: (1, "chatgpt.exe"), 21: (20, "codex.exe"), 22: (20, "codex.exe")}
+        self.assertEqual(activity.codex_terminal(running), 0)
 
     def test_claude_terminal_sessions_not_in_accounts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
